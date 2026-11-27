@@ -2,6 +2,12 @@ using System;
 
 namespace ModifiedValues
 {
+	/// <summary>
+	/// Add(), Mul(), AddMultiple() and AddMultipleBase() (and their *Dynamic variants) use
+	/// regular unchecked ulong arithmetic, so they wrap around on overflow
+	/// (e.g. ulong.MaxValue + 1 == ulong.MinValue). Caps don't help, because the wrap happens
+	/// before they are applied. The *Float variants (MulFloat() etc.) clamp to the ulong range instead.
+	/// </summary>
 	[Serializable]
 	public class ModifiedUlong : ModifiedValue<ulong>
 	{

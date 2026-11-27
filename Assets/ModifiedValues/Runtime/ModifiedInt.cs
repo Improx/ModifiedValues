@@ -2,6 +2,12 @@ using System;
 
 namespace ModifiedValues
 {
+	/// <summary>
+	/// Add(), Mul(), AddMultiple() and AddMultipleBase() (and their *Dynamic variants) use
+	/// regular unchecked int arithmetic, so they wrap around on overflow
+	/// (e.g. int.MaxValue + 1 == int.MinValue). Caps don't help, because the wrap happens
+	/// before they are applied. The *Float variants (MulFloat() etc.) clamp to the int range instead.
+	/// </summary>
 	[Serializable]
 	public class ModifiedInt : ModifiedValue<int>
 	{

@@ -167,6 +167,8 @@ Available for `ModifiedInt`. `ModifiedUint`, `ModifiedLong` and `ModifiedUlong`:
 * `MinCapFinal()`
 * `MulFloat()`, `AddMultipleFloat()`, `AddMultipleBaseFloat()`: Same as `Mul()`, `AddMultiple()` and `AddMultipleBase()`, but take a `float` amount (e.g. `Damage.MulFloat(1.5f)` or `Health.AddMultipleFloat(0.1f)` for +10%). The result is rounded back to an integer and clamped to the type's range. Choose the rounding with the optional `rounding` parameter (`RoundingMode.Round` (default, midpoints away from zero), `Floor`, `Ceil` or `Truncate`). Note that each modifier rounds separately, so several modifiers can give a different result than the exact calculation: two `AddMultipleFloat(0.1f)` on 15 give 15 + 2 + 2 = 19, not 18. If you need exact stacking, use a `ModifiedFloat` and round when reading its value. Also beware that `Floor` exposes float imprecision: `10 * 0.7f` is 6.99999..., which floors to 6.
 
+⚠️ `Add()`, `Mul()`, `AddMultiple()` and `AddMultipleBase()` (and their `*Dynamic` variants) on integer types use regular C# integer arithmetic, so they **wrap around on overflow** instead of throwing or clamping: an `int` at `int.MaxValue` plus 1 becomes `int.MinValue`, and a `uint` multiplied past `uint.MaxValue` wraps back to a small number. `MaxCap()`/`MinCap()` don't protect against this, because the wrap has already happened before the cap is applied. Only the `*Float` variants above clamp to the type's range. If your values can get that large, use a bigger type (`ModifiedLong`) or a `ModifiedFloat`/`ModifiedDouble`.
+
 Available for `ModifiedBool`:
 * `Set()`
 * `Not()`: Applies a Not logic gate.
@@ -646,5 +648,9 @@ switch (Example.Value)
         break;
 }
 ```
+
+* Only the saved base value of a ModifiedValue is serialized. Modifiers, the `BaseValueGetter`, dependencies and `BecameDirty` subscriptions exist only in memory and are never saved. This means:
+  * They are lost on a domain reload, for example when scripts recompile while in Play Mode (see *Edit > Preferences > General > Script Changes While Playing*). After such a reload the ModifiedValue falls back to its saved base value with no modifiers, and the inspector may still show the "Base value getter" button even though the saved value is in use again (clicking it fixes the display).
+  * Saving and loading a game doesn't restore modifiers. Store what caused them (e.g. which buffs are active) in your save data and apply the modifiers again after loading.
 
 * With a few changes this library can also be used as a normal C# library without Unity, by deleting a few things. First of all, just use the Assets/ModifiedValues path (which is anyway the package installation folder). The only things that make this a Unity library are the custom property drawers (just delete the Editor folder), the `[SerializeField]` attribute in ModifiedValue.cs, and the small things in the Generator.cs class. Meta files are also part of this repo but redundant if used without Unity.

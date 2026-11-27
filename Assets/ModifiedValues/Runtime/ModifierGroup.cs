@@ -153,6 +153,8 @@ namespace ModifiedValues
 		/// </summary>
 		public void RemoveAndDetachWhere(Func<Modifier, bool> condition)
 		{
+			//Reverse() copies _modifiers into a buffer first, so removing from
+			//_modifiers while iterating is safe. (The reverse order itself doesn't matter.)
 			foreach (var mod in _modifiers.Reverse())
 			{
 				if (condition(mod))
@@ -169,6 +171,8 @@ namespace ModifiedValues
 		/// </summary>
 		public void DetachWhere(Func<Modifier, bool> condition)
 		{
+			//Iterating a copy (Reverse() buffers), in case a BecameDirty handler
+			//triggered by detaching changes this group.
 			foreach (var mod in _modifiers.Reverse())
 			{
 				if (condition(mod))

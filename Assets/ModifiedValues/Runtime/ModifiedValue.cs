@@ -275,8 +275,9 @@ namespace ModifiedValues
 			bool detachedAtLeastOne = false;
 			foreach (Modifier mod in _modifiers.Reverse())
 			{
-				//Iterating in reverse so that can keep iterating collection
-				//while mods are being removed from it.
+				//Reverse() copies _modifiers into a buffer before yielding anything,
+				//so Detach can remove from _modifiers while we iterate the copy.
+				//(The reverse order itself doesn't matter.)
 				if (condition(mod))
 				{
 					if (Detach(mod))

@@ -2,6 +2,12 @@ using System;
 
 namespace ModifiedValues
 {
+	/// <summary>
+	/// Add(), Mul(), AddMultiple() and AddMultipleBase() (and their *Dynamic variants) use
+	/// regular unchecked uint arithmetic, so they wrap around on overflow
+	/// (e.g. uint.MaxValue + 1 == uint.MinValue). Caps don't help, because the wrap happens
+	/// before they are applied. The *Float variants (MulFloat() etc.) clamp to the uint range instead.
+	/// </summary>
 	[Serializable]
 	public class ModifiedUint : ModifiedValue<uint>
 	{

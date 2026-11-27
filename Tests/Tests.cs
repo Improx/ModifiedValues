@@ -789,5 +789,16 @@ static class Tests
 			f.ModifyFromLatest(l => { f.SetDirty(); return l + 1; });
 			T.Eq(f.Value, 11f, "value");
 		});
+
+		Run("integer Add/Mul wrap on overflow (documented), *Float variants clamp", () =>
+		{
+			var i = new ModifiedInt(int.MaxValue);
+			i.Add(1); T.Eq(i.Value, int.MinValue, "int add wraps");
+			i.MaxCap(100); T.Eq(i.Value, int.MinValue, "cap applies after the wrap");
+			var u = new ModifiedUint(uint.MaxValue);
+			u.Mul(2); T.Eq(u.Value, uint.MaxValue - 1, "uint mul wraps");
+			var c = new ModifiedInt(int.MaxValue);
+			c.MulFloat(2f); T.Eq(c.Value, int.MaxValue, "MulFloat clamps");
+		});
 	}
 }
