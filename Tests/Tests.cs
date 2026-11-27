@@ -616,22 +616,53 @@ static class Tests
 			src.BaseValue = "Y"; T.Eq(s.Value, "Ycb", "updated");
 		});
 
-		Console.WriteLine("== Edge cases & known issues ==");
-		Known("UseSavedBaseValue restores saved value after a getter", () =>
+		Console.WriteLine("== Edge cases ==");
+		Run("UseSavedBaseValue restores saved value after a getter", () =>
 		{
 			var f = new ModifiedFloat(10);
+			f.Add(1);
 			f.BaseValueGetter = () => 99;
+			T.Eq(f.Value, 100f, "getter in use");
+			int n = 0; f.BecameDirty += (s, e) => n++;
 			f.UseSavedBaseValue();
+			T.True(f.IsDirty && n == 1, "dirtied + event");
 			T.Eq(f.BaseValue, 10f, "base value after UseSavedBaseValue");
+			T.Eq(f.Value, 11f, "value after UseSavedBaseValue");
+			f.BaseValue = 20; f.BaseValueGetter = () => 5; f.UseSavedBaseValue();
+			T.Eq(f.BaseValue, 20f, "latest saved value kept");
+			var g = new ModifiedFloat(() => 7f);
+			g.UseSavedBaseValue();
+			T.Eq(g.BaseValue, 0f, "getter-constructed value has default saved value");
 		});
 
-		Known("attaching a modifier of the wrong type fails at Attach, not later", () =>
+		Run("attaching a modifier of the wrong type fails at Attach, not later", () =>
 		{
 			var f = new ModifiedFloat(10);
 			var im = ModifiedInt.TemplateAdd(1);
-			bool attached;
-			try { attached = f.Attach(im); } catch (Exception) { return; }
-			try { _ = f.Value; } catch (InvalidCastException) { throw new Exception($"Attach returned {attached}; reading Value then throws InvalidCastException"); }
+			T.True(!f.CanAttach(im), "CanAttach wrong type");
+			T.True(f.CanAttach(ModifiedFloat.TemplateAdd(1)), "CanAttach right type");
+			T.True(!f.CanAttach(null), "CanAttach null");
+			_ = f.Value;
+			T.Throws<ArgumentException>(() => f.Attach(im), "Attach wrong type");
+			T.Eq(f.Modifiers.Count, 0, "nothing attached");
+			T.True(!f.IsDirty, "not dirtied");
+			T.Eq(im.GetAttachedModValues().Count, 0, "no subscriptions");
+			T.Eq(f.Value, 10f, "value intact");
+			T.Throws<ArgumentNullException>(() => f.Attach(null), "Attach null");
+			T.Throws<ArgumentException>(() => f.PreviewValue(im), "Preview wrong type");
+			// subclass/base typed values share Modifier<T>
+			ModifiedValue<float> generic = new ModifiedValue<float>(1f);
+			generic.Attach(ModifiedFloat.TemplateMul(3));
+			T.Eq(generic.Value, 3f, "ModifiedValue<float> accepts ModifiedFloat templates");
+		});
+
+		Run("ModifierGroup.Attach with a mismatched modifier attaches nothing", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var grp = new ModifierGroup { ModifiedFloat.TemplateAdd(1), ModifiedInt.TemplateAdd(1), ModifiedFloat.TemplateMul(2) };
+			T.Throws<ArgumentException>(() => grp.Attach(f), "group attach");
+			T.Eq(f.Modifiers.Count, 0, "atomic");
+			T.Eq(f.Value, 10f, "value");
 		});
 
 		Run("mutating modifiers from a BecameDirty handler during DetachAll", () =>

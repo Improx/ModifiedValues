@@ -139,14 +139,33 @@ namespace ModifiedValues
 		}
 
 		/// <summary>
+		/// Whether a Modifier of this type can be attached to this ModifiedValue
+		/// (a ModifiedValue&lt;T&gt; only accepts Modifier&lt;T&gt;).
+		/// </summary>
+		/// <param name="mod"></param>
+		/// <returns></returns>
+		public virtual bool CanAttach(Modifier mod) => mod != null;
+
+		internal void ThrowIfCannotAttach(Modifier mod)
+		{
+			if (mod == null) throw new ArgumentNullException(nameof(mod));
+			if (!CanAttach(mod))
+			{
+				throw new ArgumentException($"Cannot attach {mod.GetType().Name} to {GetType().Name}: the Modifier's value type doesn't match.", nameof(mod));
+			}
+		}
+
+		/// <summary>
 		/// Returns true if modifier was attached.
 		/// Returns false if this modifier object was already attached
 		/// (duplicates not allowed)
+		/// Throws ArgumentException if the Modifier's value type doesn't match (see CanAttach).
 		/// </summary>
 		/// <param name="mod"></param>
 		/// <returns></returns>
 		public bool Attach(Modifier mod)
 		{
+			ThrowIfCannotAttach(mod);
 			if (_modifiers.Contains(mod))
 			{
 				return false;
@@ -281,6 +300,8 @@ namespace ModifiedValues
 			}
 		}
 		public T DirtyValue => _value;
+
+		public override bool CanAttach(Modifier mod) => mod is Modifier<T>;
 
 		public ModifiedValue(T baseValue, bool updateEveryTime = false)
 		{
@@ -421,6 +442,10 @@ namespace ModifiedValues
 		/// <returns></returns>
 		public T PreviewValue(IEnumerable<Modifier> attachModifiers, IEnumerable<Modifier> detachModifiers)
 		{
+			foreach (Modifier mod in attachModifiers)
+			{
+				ThrowIfCannotAttach(mod);
+			}
 			return CalculateValue(ActiveModifiers.Union(attachModifiers.Where(m => m.Active)).Except(detachModifiers).ToList());
 		}
 
@@ -528,9 +553,15 @@ namespace ModifiedValues
 			return (Value is null) ? null : Value.ToString();
 		}
 
+		/// <summary>
+		/// Stops using BaseValueGetter and goes back to the saved base value
+		/// (the one last set with BaseValue or in the inspector), keeping it intact.
+		/// </summary>
 		public void UseSavedBaseValue()
 		{
-			BaseValue = default;
+			_usingSavedBaseValue = true;
+			_baseValueGetter = () => _savedBaseValue;
+			SetDirty();
 		}
 
 		public static Modifier<T> TemplateSet(T other, int priority = 0, int layer = 0, int order = DefaultOrders.Set)

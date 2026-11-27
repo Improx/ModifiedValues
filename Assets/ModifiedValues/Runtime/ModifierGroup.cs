@@ -85,10 +85,16 @@ namespace ModifiedValues
 
 		/// <summary>
 		/// Attach each contained Modifier to <paramref name="modvalue"/>.
+		/// Throws ArgumentException (and attaches nothing) if any Modifier's
+		/// value type doesn't match <paramref name="modvalue"/>.
 		/// </summary>
 		/// <param name="modValue"></param>
 		public void Attach(ModifiedValue modValue)
 		{
+			foreach (var mod in _modifiers)
+			{
+				modValue.ThrowIfCannotAttach(mod);
+			}
 			foreach (var mod in _modifiers)
 			{
 				modValue.Attach(mod);

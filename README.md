@@ -389,6 +389,8 @@ Strength.Attach(mod);
 //while keeping it on Strength:
 Speed.Detach(mod);
 ```
+A modifier's type must match the ModifiedValue it's attached to: attaching e.g. a `Modifier<int>` to a `ModifiedFloat` throws an `ArgumentException` (`ModifierGroup.Attach()` then attaches none of its modifiers). You can check beforehand with `Speed.CanAttach(mod)`.
+
 As the previous example showed, it is possible for a modifier to be attached to more than one ModifiedValue. In such a case, changing the properties of the modifier will affect all ModifiedValues it is attached to. If you want identical, but independent copies of a modifier, the `Copy()` method can be used:
 
 ```C#
