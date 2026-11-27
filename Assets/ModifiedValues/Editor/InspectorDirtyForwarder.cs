@@ -17,6 +17,9 @@ namespace ModifiedValues.Editor
 
 		public static void Register(ModifiedValue modValue, UnityEngine.Object targetObject)
 		{
+			//Drawers call this on every repaint, so do nothing if it's already registered.
+			if (_targets.TryGetValue(modValue, out UnityEngine.Object current) && ReferenceEquals(current, targetObject))
+				return;
 			_targets.Remove(modValue);
 			_targets.Add(modValue, targetObject);
 			//Removing first makes this idempotent: a ModifiedValue never has the handler twice.
