@@ -320,22 +320,18 @@ namespace ModifiedValues
 			MarkDirty(!dependencyIsBeingRead);
 		}
 
-		private void ModifierChangedEventHandler(object sender, EventArgs e)
+		/// <summary>
+		/// Called by an attached Modifier when one of its properties changed.
+		/// </summary>
+		internal void OnModifierChanged(Modifier mod)
 		{
+			//It may have been detached by a BecameDirty handler while the Modifier was notifying
+			//its attached values (it iterates a snapshot).
+			if (!_modifiers.ContainsKey(mod)) return;
 			//Active, Layer, Priority or Order may have changed, so the sorted order and
 			//the active/inactive lists may too.
 			InvalidateModifierCaches(false);
 			SetDirty();
-		}
-
-		private void DetachingModifierEventHandler(object sender, EventArgs e)
-		{
-			Detach((Modifier)sender);
-		}
-
-		private void ProbingAttachedModValuesEventHandler(object sender, Modifier.ProbingAttachedModValuesEventArgs e)
-		{
-			e.ModValues.Add(this);
 		}
 
 		/// <summary>
@@ -373,9 +369,7 @@ namespace ModifiedValues
 			ThrowIfModifierCreatesCycle(mod);
 			_modifiers.Add(mod, _nextAttachSequence++);
 			InvalidateModifierCaches(true);
-			mod.Changed += ModifierChangedEventHandler;
-			mod.DetachingFromAll += DetachingModifierEventHandler;
-			mod.ProbingAttachedModValues += ProbingAttachedModValuesEventHandler;
+			mod.AddAttachedTo(this);
 			foreach (ModifiedValue dependency in mod.Dependencies)
 			{
 				AcquireDependency(dependency);
@@ -395,9 +389,7 @@ namespace ModifiedValues
 			if (detached)
 			{
 				InvalidateModifierCaches(true);
-				mod.Changed -= ModifierChangedEventHandler;
-				mod.DetachingFromAll -= DetachingModifierEventHandler;
-				mod.ProbingAttachedModValues -= ProbingAttachedModValuesEventHandler;
+				mod.RemoveAttachedTo(this);
 				foreach (ModifiedValue dependency in mod.Dependencies)
 				{
 					ReleaseDependency(dependency);

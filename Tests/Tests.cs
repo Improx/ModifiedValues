@@ -924,6 +924,61 @@ static class Tests
 			mul.Active = true; T.Eq(f.Value, 25f, "active again");
 		});
 
+		Run("attached list stays in sync through attach/detach/DetachFromAll/Dispose/groups", () =>
+		{
+			var a = new ModifiedFloat(1); var b = new ModifiedFloat(2); var c = new ModifiedFloat(3);
+			var m = ModifiedFloat.TemplateAdd(1);
+			bool Is(params ModifiedValue[] expected) => new HashSet<ModifiedValue>(m.GetAttachedModValues()).SetEquals(expected);
+			a.Attach(m); b.Attach(m); c.Attach(m); a.Attach(m);
+			T.True(Is(a, b, c), "attached to three (no duplicates)");
+			b.Detach(m); T.True(Is(a, c), "detach");
+			a.Dispose(); T.True(Is(c), "dispose");
+			var g = new ModifierGroup { m };
+			g.Attach(a); g.Attach(b); T.True(Is(a, b, c), "group attach");
+			g.Detach(a); T.True(Is(b, c), "group detach");
+			m.DetachFromAll(); T.True(Is(), "DetachFromAll");
+			T.Eq(b.Modifiers.Count + c.Modifiers.Count, 0, "values agree");
+			var list = m.GetAttachedModValues(); list.Add(a);
+			T.True(Is(), "returned list is a copy");
+		});
+
+		Run("external Changed subscribers can't affect the wiring", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var m = f.Add(1);
+			int seen = 0; bool dirtyWhenRaised = false;
+			m.Changed += (s, e) => { seen++; dirtyWhenRaised = f.IsDirty; };
+			_ = f.Value;
+			m.Order = 5;
+			T.Eq(seen, 1, "Changed raised");
+			T.True(dirtyWhenRaised, "value already dirty when Changed is raised");
+			T.Eq(f.Value, 11f, "value");
+			m.DetachFromAll();
+			T.Eq(f.Value, 10f, "detached");
+			m.Order = 6;
+			T.Eq(seen, 2, "Changed still raised when unattached");
+			T.True(!f.IsDirty, "detached value not affected");
+		});
+
+		Run("BecameDirty handler detaching values while a modifier reports a change", () =>
+		{
+			var a = new ModifiedFloat(1); var b = new ModifiedFloat(2); var c = new ModifiedFloat(3);
+			var m = ModifiedFloat.TemplateAdd(1);
+			a.Attach(m); b.Attach(m); c.Attach(m);
+			_ = a.Value; _ = b.Value; _ = c.Value;
+			int handled = 0;
+			EventHandler h = null;
+			h = (s, e) => { handled++; m.DetachFromAll(); m.Order = 1; }; //detaches all and changes again, mid-notification
+			a.BecameDirty += (s, e) => h?.Invoke(s, e);
+			b.BecameDirty += (s, e) => h?.Invoke(s, e);
+			c.BecameDirty += (s, e) => h?.Invoke(s, e);
+			m.Order = 5;
+			h = null;
+			T.Eq(m.GetAttachedModValues().Count, 0, "all detached");
+			T.Eq(a.Value + b.Value + c.Value, 6f, "values are just their base values");
+			T.True(handled >= 1, "handler ran");
+		});
+
 		Run("modifier lists are cached snapshots, rebuilt only on change", () =>
 		{
 			var f = new ModifiedFloat(10);

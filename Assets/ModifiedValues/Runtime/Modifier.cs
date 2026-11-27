@@ -6,9 +6,35 @@ namespace ModifiedValues
 {
 	public abstract class Modifier
 	{
+		/// <summary>
+		/// Raised after Active, Priority, Layer, Order or the operation changed (not when set to the
+		/// same value). Attached ModifiedValues have already been made dirty when this is raised.
+		/// Just a notification for your own code (e.g. UI): the library doesn't rely on it.
+		/// </summary>
 		public event EventHandler<EventArgs> Changed;
-		public event EventHandler<EventArgs> DetachingFromAll;
-		public event EventHandler<ProbingAttachedModValuesEventArgs> ProbingAttachedModValues;
+
+		/// <summary>
+		/// ModifiedValues this Modifier is attached to. Kept in sync by ModifiedValue.Attach/Detach.
+		/// </summary>
+		private readonly HashSet<ModifiedValue> _attachedTo = new();
+
+		/// <summary>
+		/// Cached copy of _attachedTo, null when it needs rebuilding. Never mutated, so it's safe to
+		/// iterate while ModifiedValues get attached or detached (e.g. by BecameDirty handlers).
+		/// </summary>
+		private ModifiedValue[] _attachedToSnapshot = null;
+		private ModifiedValue[] AttachedToSnapshot => _attachedToSnapshot ??= _attachedTo.ToArray();
+
+		internal void AddAttachedTo(ModifiedValue modValue)
+		{
+			if (_attachedTo.Add(modValue)) _attachedToSnapshot = null;
+		}
+
+		internal void RemoveAttachedTo(ModifiedValue modValue)
+		{
+			if (_attachedTo.Remove(modValue)) _attachedToSnapshot = null;
+		}
+
 		protected bool _active = true;
 		public bool Active
 		{
@@ -85,7 +111,7 @@ namespace ModifiedValues
 		{
 			if (dependency == null) throw new ArgumentNullException(nameof(dependency));
 			if (_dependencies.Contains(dependency)) return false;
-			List<ModifiedValue> attachedModValues = GetAttachedModValues();
+			ModifiedValue[] attachedModValues = AttachedToSnapshot;
 			foreach (ModifiedValue modValue in attachedModValues)
 			{
 				modValue.ThrowIfCreatesCycle(dependency);
@@ -108,7 +134,7 @@ namespace ModifiedValues
 		{
 			if (!_dependencies.Remove(dependency)) return false;
 			_dependenciesSnapshot = null;
-			foreach (ModifiedValue modValue in GetAttachedModValues())
+			foreach (ModifiedValue modValue in AttachedToSnapshot)
 			{
 				modValue.ReleaseDependency(dependency);
 			}
@@ -125,28 +151,29 @@ namespace ModifiedValues
 		/// </summary>
 		public void DetachFromAll()
 		{
-			DetachingFromAll?.Invoke(this, EventArgs.Empty);
+			foreach (ModifiedValue modValue in AttachedToSnapshot)
+			{
+				modValue.Detach(this);
+			}
 		}
 
 		protected virtual void OnChanged()
 		{
+			foreach (ModifiedValue modValue in AttachedToSnapshot)
+			{
+				modValue.OnModifierChanged(this);
+			}
 			Changed?.Invoke(this, EventArgs.Empty);
 		}
 
 		/// <summary>
 		/// Returns a list of all ModifiedValues that this Modifier is attached to.
+		/// A new list on every call (you can change it freely). Order is not specified.
 		/// </summary>
 		/// <returns></returns>
 		public List<ModifiedValue> GetAttachedModValues()
 		{
-			var eventArgs = new ProbingAttachedModValuesEventArgs();
-			ProbingAttachedModValues?.Invoke(this, eventArgs);
-			return eventArgs.ModValues;
-		}
-
-		public class ProbingAttachedModValuesEventArgs : EventArgs
-		{
-			public List<ModifiedValue> ModValues = new List<ModifiedValue>();
+			return new List<ModifiedValue>(AttachedToSnapshot);
 		}
 	}
 

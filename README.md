@@ -441,6 +441,10 @@ foreach (ModifiedValue modValue in mod.GetAttachedModValues())
 }
 ```
 
+The returned list is a new copy every time, in no particular order.
+
+A Modifier also has a `Changed` event, raised whenever its `Active`, `Priority`, `Layer`, `Order` or operation changes (setting a property to the value it already has doesn't count). The ModifiedValues it's attached to have already been made dirty by then. This is handy for updating UI, such as a buff tooltip.
+
 Another way to create modifiers that are not attached to anything in the beginning is by utilizing an out-of-the-box modified value class's static Template methods. This is handy when the modifier's operation is one of the readily provided ones, and you want its order to match the provided DefaultOrder:
 
 ```C#
