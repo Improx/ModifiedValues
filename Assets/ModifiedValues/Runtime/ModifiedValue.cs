@@ -738,7 +738,7 @@ namespace ModifiedValues
 		/// <param name="baseValue"></param>
 		/// <param name="upToLayer"></param>
 		/// <returns></returns>
-		private static T CalculateValue(Modifier[] sortedActiveModifiers, T baseValue, int upToLayer = int.MaxValue)
+		private static T CalculateValue(Modifier<T>[] sortedActiveModifiers, T baseValue, int upToLayer = int.MaxValue)
 		{
 			T currentValue = baseValue;
 			int i = 0;
@@ -746,20 +746,42 @@ namespace ModifiedValues
 			while (i < count)
 			{
 				//First Modifier of a layer has the layer's highest priority (sorted descending).
-				Modifier first = sortedActiveModifiers[i];
+				Modifier<T> first = sortedActiveModifiers[i];
 				int layer = first.Layer;
 				if (layer > upToLayer) break;
 				int highestPrio = first.Priority;
 				T layerStartValue = currentValue;
 				for (; i < count && sortedActiveModifiers[i].Layer == layer; i++)
 				{
-					Modifier mod = sortedActiveModifiers[i];
+					Modifier<T> mod = sortedActiveModifiers[i];
 					//Only Modifiers with the layer's highest priority have effect.
 					if (mod.Priority != highestPrio) continue;
-					currentValue = ((Modifier<T>)mod).Operation(baseValue, layerStartValue, currentValue);
+					currentValue = mod.Operation(baseValue, layerStartValue, currentValue);
 				}
 			}
 			return currentValue;
+		}
+
+		//Typed copy of SortedActiveModifiers, so a calculation doesn't cast every Modifier.
+		//Rebuilt only when the base class rebuilds its (never mutated) array.
+		private Modifier[] _typedSortedSource = null;
+		private Modifier<T>[] _typedSorted = Array.Empty<Modifier<T>>();
+
+		private Modifier<T>[] SortedActiveTypedModifiers
+		{
+			get
+			{
+				Modifier[] sorted = SortedActiveModifiers;
+				if (!ReferenceEquals(sorted, _typedSortedSource))
+				{
+					//Attach only accepts Modifier<T> (CanAttach), so every cast succeeds.
+					var typed = new Modifier<T>[sorted.Length];
+					for (int i = 0; i < sorted.Length; i++) typed[i] = (Modifier<T>)sorted[i];
+					_typedSorted = typed;
+					_typedSortedSource = sorted;
+				}
+				return _typedSorted;
+			}
 		}
 
 		private void UpdateValue(T baseValue)
@@ -768,7 +790,7 @@ namespace ModifiedValues
 			//operation reading its own Value) recalculates and hits the reentrancy limit
 			//instead of silently getting a stale value. If it throws, IsDirty stays true.
 			long version = BeginCalculation();
-			_value = CalculateValue(SortedActiveModifiers, baseValue);
+			_value = CalculateValue(SortedActiveTypedModifiers, baseValue);
 			EndCalculation(version);
 		}
 
@@ -779,7 +801,7 @@ namespace ModifiedValues
 		/// <returns></returns>
 		public T ValueUpToLayer(int upToLayer)
 		{
-			return CalculateValue(SortedActiveModifiers, BaseValue, upToLayer);
+			return CalculateValue(SortedActiveTypedModifiers, BaseValue, upToLayer);
 		}
 
 		#region Preview methods
@@ -813,7 +835,10 @@ namespace ModifiedValues
 				if (!mod.Active || detach.Contains(mod) || GetAttachSequence(mod) >= 0 || sequences.ContainsKey(mod)) continue;
 				sequences[mod] = nextSequence++;
 			}
-			Modifier[] sorted = sequences.Keys.ToArray();
+			//Attached and previewed Modifiers are all Modifier<T> (CanAttach, checked above).
+			Modifier<T>[] sorted = new Modifier<T>[sequences.Count];
+			int index = 0;
+			foreach (Modifier mod in sequences.Keys) sorted[index++] = (Modifier<T>)mod;
 			Array.Sort(sorted, (a, b) =>
 			{
 				int c = CompareIgnoringSequence(a, b);
