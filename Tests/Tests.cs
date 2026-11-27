@@ -1410,5 +1410,33 @@ static class Tests
 			var c = new ModifiedInt(int.MaxValue);
 			c.MulFloat(2f); T.Eq(c.Value, int.MaxValue, "MulFloat clamps");
 		});
+
+		Console.WriteLine("== Performance ==");
+		Run("a Value read calls the base value getter once, with or without ValueChanged subscribers", () =>
+		{
+			int calls = 0;
+			float source = 5;
+			var f = new ModifiedFloat(() => { calls++; return source; });
+			f.Add(1);
+			_ = f.Value;
+			calls = 0; _ = f.Value; T.Eq(calls, 1, "clean read, no subscribers");
+			f.ValueChanged += (s, e) => { };
+			calls = 0; _ = f.Value; T.Eq(calls, 1, "clean read, subscribed");
+			source = 7;
+			calls = 0; T.Eq(f.Value, 8f, "getter change seen"); T.Eq(calls, 1, "read after getter change, subscribed");
+		});
+
+		Run("saved base value is read without a getter and switches correctly", () =>
+		{
+			var f = new ModifiedFloat(3);
+			T.Eq(f.BaseValueGetter(), 3f, "BaseValueGetter still returns the saved value");
+			f.BaseValueGetter = () => 10;
+			T.Eq(f.Value, 10f, "getter used");
+			f.UseSavedBaseValue();
+			T.Eq(f.Value, 3f, "saved value used again");
+			f.BaseValue = 4;
+			T.Eq(f.Value, 4f, "BaseValue setter");
+			T.Eq(f.BaseValueGetter(), 4f, "BaseValueGetter reflects new saved value");
+		});
 	}
 }

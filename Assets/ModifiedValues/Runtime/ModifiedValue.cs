@@ -147,6 +147,7 @@ namespace ModifiedValues
 		/// attaching a Modifier) keeps this dirty instead of being lost.
 		/// </summary>
 		private long _changeVersion = 0;
+		private protected long ChangeVersion => _changeVersion;
 
 		/// <summary>
 		/// How deep reads of Value are currently nested on this object (> 0 while Value is
@@ -461,13 +462,10 @@ namespace ModifiedValues
 		[SerializeField] private T _savedBaseValue;
 
 		/// <summary>
-		/// The custom property drawer reads this via serialization (FindPropertyRelative),
-		/// which the compiler can't see, hence the suppressed CS0414 warning.
+		/// True while the base value is the saved one (not a BaseValueGetter). The custom
+		/// property drawer also reads this via serialization (FindPropertyRelative).
 		/// </summary>
-		/// <returns></returns>
-#pragma warning disable CS0414
 		[SerializeField][HideInInspector] private bool _usingSavedBaseValue = true;
-#pragma warning restore CS0414
 		private Func<T> _baseValueGetter = () => default;
 		public Func<T> BaseValueGetter
 		{
@@ -487,7 +485,9 @@ namespace ModifiedValues
 		{
 			get
 			{
-				return BaseValueGetter();
+				//Read the saved value directly instead of through the () => _savedBaseValue
+				//delegate: Value reads the base value on every read, even when not dirty.
+				return _usingSavedBaseValue ? _savedBaseValue : _baseValueGetter();
 			}
 			set
 			{
@@ -515,7 +515,9 @@ namespace ModifiedValues
 				if (_valueChanged != null && _valueReadDepth == 0)
 				{
 					//Only the outermost read reports, once the calculation is complete.
-					NotifyValueChangedIfNeeded();
+					//Passes the value just calculated, so it isn't calculated (and the base
+					//value getter called) a second time.
+					NotifyValueChangedIfNeeded(value, true);
 					value = _value;
 				}
 				return value;
@@ -560,11 +562,15 @@ namespace ModifiedValues
 			//calculation (the outermost Value read reports when it's done).
 			if (_valueChanged != null && _valueReadDepth == 0)
 			{
-				NotifyValueChangedIfNeeded();
+				NotifyValueChangedIfNeeded(default, false);
 			}
 		}
 
-		private void NotifyValueChangedIfNeeded()
+		/// <summary>
+		/// <paramref name="value"/> is the value just calculated by the caller if
+		/// <paramref name="haveValue"/> is true, which saves calculating it again.
+		/// </summary>
+		private void NotifyValueChangedIfNeeded(T value, bool haveValue)
 		{
 			//Changes made by handlers are reported by the loop below, not by nested calls.
 			if (_notifyingValueChanged) return;
@@ -573,7 +579,8 @@ namespace ModifiedValues
 			{
 				for (int i = 0; i < MaxValueReentrancy; i++)
 				{
-					T value = GetValueCore();
+					if (!haveValue) value = GetValueCore();
+					haveValue = false;
 					//Something may have changed during the calculation (e.g. an operation
 					//attaching a Modifier), leaving it dirty: settle before reporting.
 					for (int settle = 0; IsDirty && !UpdateEveryTime && settle < MaxValueReentrancy; settle++)
@@ -583,7 +590,11 @@ namespace ModifiedValues
 					if (_valueChanged == null || EqualityComparer<T>.Default.Equals(value, _lastReportedValue)) return;
 					T oldValue = _lastReportedValue;
 					_lastReportedValue = value;
+					long versionBeforeHandlers = ChangeVersion;
 					_valueChanged.Invoke(this, new ValueChangedEventArgs<T>(oldValue, value));
+					//Nothing changed during the handlers: no need to calculate again to check.
+					//(Unnotified changes, e.g. a getter's external source, are reported on the next read.)
+					if (!UpdateEveryTime && !IsDirty && ChangeVersion == versionBeforeHandlers) return;
 				}
 				throw new CircularDependencyException($"ValueChanged handlers of this {GetType().Name} keep changing its Value.");
 			}
