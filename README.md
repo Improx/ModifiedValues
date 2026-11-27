@@ -136,13 +136,14 @@ Speed = 3; //Speed is now a completely new object, with a base value of 3 and th
 ```
 If you want to update a ModifiedValue's base value while keeping all modifiers, you can update its `BaseValue` or `BaseValueGetter` function directly.
 
-### :warning: Uninitialized ModifiedValue references = bad! :warning:
+### Unassigned serialized fields
 ```C#
-[Serializedfield] private ModifiedFloat Speed; //Set this reference to a new ModifiedFloat before using it!
+[SerializeField] private ModifiedFloat Speed; //OK: base value 0, editable in the inspector
+ModifiedFloat Health = new ModifiedFloat(); //Same as = 0
 ```
-Declaring a serialized ModifiedValue member variable and not assigning anything to it leads to Unity creating a default object out of it, instead of keeping the reference as `null`. In this Unity quirk, the constructor is bypassed and the ModifiedValue is not initialized correctly. Using such ModifiedValue objects will result in errors. Always set it to something when declaring it, or later. If needed, you can check whether a ModifiedValue object was created in this bad way (in that case `ModifiedValue.Init` equals `false`) and replace it with a new object. The inspector also alerts if a ModifiedValue is uninitialized:
+If you declare a serialized ModifiedValue field without assigning anything to it, Unity creates the object for you instead of leaving it `null`. All built-in ModifiedValue types (and `ModifiedValue<T>`) have a parameterless constructor, which Unity calls, so such a field works normally: its base value is the type's default (`0`, `false`, ...) until you set it in the inspector or in code.
 
-![alt text](https://github.com/Improx/ModifiedValues/blob/main/Images/speedInspectorUninitialized.PNG "Uninitialized ModifiedValue in the inspector")
+If you make your own subclass of a ModifiedValue type, give it a parameterless constructor too. Otherwise Unity creates it without calling any constructor, the object isn't initialized correctly (`ModifiedValue.Init` is `false`), using it results in errors, and the inspector shows it as "Uninitialized".
 
 ## ![][HeaderDecorator] Out-of-the-box Modifiers ![][HeaderDecorator]
 

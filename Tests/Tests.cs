@@ -897,6 +897,41 @@ static class Tests
 			mul.Active = true; T.Eq(f.Value, 25f, "active again");
 		});
 
+		Run("parameterless constructors create fully initialized values", () =>
+		{
+			void Check<TV, TValue>(TV mv) where TV : ModifiedValue<TValue>
+			{
+				T.True(mv.Init, $"{typeof(TV).Name} Init");
+				T.True(EqualityComparer<TValue>.Default.Equals(mv.Value, default), $"{typeof(TV).Name} default value");
+				T.Eq(mv.Modifiers.Count, 0, $"{typeof(TV).Name} no modifiers");
+			}
+			Check<ModifiedFloat, float>(new ModifiedFloat());
+			Check<ModifiedDouble, double>(new ModifiedDouble());
+			Check<ModifiedDecimal, decimal>(new ModifiedDecimal());
+			Check<ModifiedInt, int>(new ModifiedInt());
+			Check<ModifiedUint, uint>(new ModifiedUint());
+			Check<ModifiedLong, long>(new ModifiedLong());
+			Check<ModifiedUlong, ulong>(new ModifiedUlong());
+			Check<ModifiedBool, bool>(new ModifiedBool());
+			Check<ModifiedValue<string>, string>(new ModifiedValue<string>());
+
+			var f = new ModifiedFloat();
+			f.BaseValue = 5; f.Add(2);
+			T.Eq(f.Value, 7f, "usable");
+			var b = new ModifiedBool(); b.Not();
+			T.True(b.Value, "bool usable");
+		});
+
+		Run("parameterless constructor works like Unity deserialization (fields set afterwards)", () =>
+		{
+			//Unity calls the parameterless constructor, then writes serialized fields via reflection.
+			var f = (ModifiedFloat)Activator.CreateInstance(typeof(ModifiedFloat));
+			typeof(ModifiedValue<float>).GetField("_savedBaseValue", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(f, 8f);
+			T.Eq(f.Value, 8f, "saved base value from serialization is used");
+			f.Mul(2);
+			T.Eq(f.Value, 16f, "modifiers work");
+		});
+
 		Run("Modifier setters with an unchanged value don't make values dirty", () =>
 		{
 			var f = new ModifiedFloat(10);

@@ -7,6 +7,12 @@ namespace ModifiedValues
 {
 	public abstract class ModifiedValue
 	{
+		/// <summary>
+		/// True once a constructor has run. All built-in ModifiedValue types have a parameterless
+		/// constructor, which Unity's serializer calls, so this is always true for them. It can
+		/// only be false for an object created without any constructor (e.g. a custom subclass
+		/// without a parameterless constructor, created by Unity's serializer).
+		/// </summary>
 		public bool Init { get; protected set; } = false;
 
 		/// <summary>
@@ -492,6 +498,13 @@ namespace ModifiedValues
 		public T DirtyValue => _value;
 
 		public override bool CanAttach(Modifier mod) => mod is Modifier<T>;
+
+		/// <summary>
+		/// Creates one with default(T) as the base value. Unity's serializer calls this when it
+		/// creates a serialized field that wasn't assigned in code, so the object is fully
+		/// initialized (and then gets its saved base value from the inspector).
+		/// </summary>
+		public ModifiedValue() : this(default(T)) { }
 
 		public ModifiedValue(T baseValue, bool updateEveryTime = false)
 		{

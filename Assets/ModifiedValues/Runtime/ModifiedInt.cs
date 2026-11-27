@@ -12,6 +12,13 @@ namespace ModifiedValues
 	public class ModifiedInt : ModifiedValue<int>
 	{
 
+		/// <summary>
+		/// Creates one with the type's default base value. Unity's serializer calls this when it
+		/// creates a serialized field that wasn't assigned in code, so the object is fully initialized
+		/// (and then gets its saved base value from the inspector).
+		/// </summary>
+		public ModifiedInt() { }
+
 		public ModifiedInt(Func<int> baseValueGetter, bool updateEveryTime = false) : base(baseValueGetter, updateEveryTime) { }
 
 		public ModifiedInt(Func<int> baseValueGetter, ModifiedValue dependency, bool updateEveryTime = false) : base(baseValueGetter, dependency, updateEveryTime) { }

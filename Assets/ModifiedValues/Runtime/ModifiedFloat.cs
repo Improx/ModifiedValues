@@ -5,6 +5,13 @@ namespace ModifiedValues
 	[Serializable]
 	public class ModifiedFloat : ModifiedValue<float>
 	{
+		/// <summary>
+		/// Creates one with the type's default base value. Unity's serializer calls this when it
+		/// creates a serialized field that wasn't assigned in code, so the object is fully initialized
+		/// (and then gets its saved base value from the inspector).
+		/// </summary>
+		public ModifiedFloat() { }
+
 		public ModifiedFloat(Func<float> baseValueGetter, bool updateEveryTime = false) : base(baseValueGetter, updateEveryTime) { }
 
 		public ModifiedFloat(Func<float> baseValueGetter, ModifiedValue dependency, bool updateEveryTime = false) : base(baseValueGetter, dependency, updateEveryTime) { }
