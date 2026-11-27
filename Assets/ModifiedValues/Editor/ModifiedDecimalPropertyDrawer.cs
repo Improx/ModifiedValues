@@ -14,6 +14,9 @@ namespace ModifiedValues.Editor
 		// Draw the property inside the given rect
 		public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
 		{
+			//Restored after tinting, instead of resetting to white, to respect custom inspector tints.
+			Color previousColor = GUI.contentColor;
+
 			//This initialization part should only run once, or until the property
 			//is initialized properly
 			if (_modValue is null)
@@ -27,7 +30,7 @@ namespace ModifiedValues.Editor
 					position = EditorGUI.PrefixLabel(position, GUIUtility.GetControlID(FocusType.Passive), label);
 					GUI.contentColor = new Color(1f, 0.77f, 0.77f);
 					EditorGUI.LabelField(position, "Uninitialized.");
-					GUI.contentColor = Color.white;
+					GUI.contentColor = previousColor;
 					return;
 				}
 				_targetObject = targetObject;
@@ -57,7 +60,7 @@ namespace ModifiedValues.Editor
 				{
 					_modValue.UseSavedBaseValue();
 				}
-				GUI.contentColor = Color.white;
+				GUI.contentColor = previousColor;
 			}
 
 			//Show current value
@@ -65,7 +68,7 @@ namespace ModifiedValues.Editor
 			{
 				GUI.contentColor = new Color(0.68f, 0.68f, 0.68f);
 				EditorGUI.LabelField(position, "     Current value: " + _modValue.Value.ToString());
-				GUI.contentColor = Color.white;
+				GUI.contentColor = previousColor;
 			}
 
 			EditorGUI.EndProperty();

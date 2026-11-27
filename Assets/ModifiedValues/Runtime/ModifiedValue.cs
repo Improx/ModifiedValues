@@ -772,7 +772,8 @@ namespace ModifiedValues
 
 		public override string ToString()
 		{
-			return (Value is null) ? null : Value.ToString();
+			T value = Value;
+			return value == null ? null : value.ToString();
 		}
 
 		/// <summary>

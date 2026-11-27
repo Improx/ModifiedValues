@@ -15,6 +15,7 @@ namespace ModifiedValues
 			get { return _active; }
 			set
 			{
+				if (_active == value) return;
 				_active = value;
 				OnChanged();
 			}
@@ -25,6 +26,7 @@ namespace ModifiedValues
 			get { return _priority; }
 			set
 			{
+				if (_priority == value) return;
 				_priority = value;
 				OnChanged();
 			}
@@ -35,6 +37,7 @@ namespace ModifiedValues
 			get { return _layer; }
 			set
 			{
+				if (_layer == value) return;
 				_layer = value;
 				OnChanged();
 			}
@@ -45,6 +48,7 @@ namespace ModifiedValues
 			get { return _order; }
 			set
 			{
+				if (_order == value) return;
 				_order = value;
 				OnChanged();
 			}
@@ -154,6 +158,7 @@ namespace ModifiedValues
 			get { return _operation; }
 			set
 			{
+				if (ReferenceEquals(_operation, value)) return;
 				_operation = value;
 				OnChanged();
 			}

@@ -897,6 +897,35 @@ static class Tests
 			mul.Active = true; T.Eq(f.Value, 25f, "active again");
 		});
 
+		Run("Modifier setters with an unchanged value don't make values dirty", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var g = new ModifiedFloat(() => f.Value, f);
+			var m = f.Add(1, priority: 2, layer: 3, order: 4);
+			_ = g.Value;
+			int dirtied = 0;
+			f.BecameDirty += (s, e) => dirtied++;
+			m.Active = true; m.Priority = 2; m.Layer = 3; m.Order = 4; m.Operation = m.Operation;
+			T.Eq(dirtied, 0, "no events");
+			T.True(!f.IsDirty && !g.IsDirty, "not dirty");
+			m.Priority = 5; T.Eq(dirtied, 1, "priority change");
+			m.Active = false; T.Eq(dirtied, 2, "active change");
+			m.Layer = 0; m.Order = 0; T.Eq(dirtied, 4, "layer, order changes");
+			m.SetOperationFromLatest(l => l); T.Eq(dirtied, 5, "new operation");
+		});
+
+		Run("ToString reads Value once and handles null", () =>
+		{
+			int calls = 0;
+			var f = new ModifiedFloat(() => { calls++; return 2.5f; });
+			calls = 0;
+			T.Eq(f.ToString(), 2.5f.ToString(), "float");
+			T.Eq(calls, 1, "one read");
+			var s = new ModifiedValue<string>((string)null);
+			T.True(s.ToString() == null, "null");
+			s.BaseValue = "hi"; T.Eq(s.ToString(), "hi", "string");
+		});
+
 		Run("a dependency changed by an operation after it was read keeps the value dirty", () =>
 		{
 			var x = new ModifiedFloat(1);
