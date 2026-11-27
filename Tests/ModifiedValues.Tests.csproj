@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Assets/ModifiedValues/Runtime/**/*.cs" />
+    <Compile Include="../Assets/ModifiedValues/Dev/TemplateRenderer.cs" />
   </ItemGroup>
 </Project>

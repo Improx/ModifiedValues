@@ -40,8 +40,31 @@ static class T
 		Console.WriteLine($"  FAIL {name}: known issue now passes, change Known(...) to Run(...)");
 	}
 
-	static int Main()
+	/// <summary>
+	/// Assets/ModifiedValues, found by walking up from the build output folder.
+	/// </summary>
+	public static string PackageRoot
 	{
+		get
+		{
+			for (var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+			{
+				string candidate = System.IO.Path.Combine(dir.FullName, "Assets", "ModifiedValues");
+				if (System.IO.Directory.Exists(candidate)) return candidate;
+			}
+			throw new Exception("Assets/ModifiedValues not found");
+		}
+	}
+
+	static int Main(string[] args)
+	{
+		if (Array.IndexOf(args, "--generate") >= 0)
+		{
+			//Regenerate typed classes and drawers from Dev/Templates (same as the Unity menu item).
+			var written = ModifiedValues.Dev.TemplateRenderer.GenerateAll(PackageRoot);
+			Console.WriteLine(written.Count == 0 ? "Generated files already up to date." : "Generated:\n  " + string.Join("\n  ", written));
+			Console.WriteLine("Note: the tests below ran on the previously compiled code; run again to test the regenerated files.\n");
+		}
 		Tests.All();
 		Console.WriteLine($"\n{pass} passed, {fail} failed, {known} known issues");
 		foreach (var f in failures) Console.WriteLine(" - " + f);
@@ -922,6 +945,25 @@ static class Tests
 			mul.Priority = -1; f.Add(0); T.Eq(f.Value, 15f, "priority change drops mul");
 			mul.Priority = 0; mul.Active = false; T.Eq(f.Value, 15f, "inactive");
 			mul.Active = true; T.Eq(f.Value, 25f, "active again");
+		});
+
+		Run("generated classes and drawers are up to date with Dev/Templates", () =>
+		{
+			var stale = new List<string>();
+			foreach (var (path, content) in ModifiedValues.Dev.TemplateRenderer.RenderAll(T.PackageRoot))
+			{
+				if (!System.IO.File.Exists(path) || System.IO.File.ReadAllText(path) != content) stale.Add(System.IO.Path.GetFileName(path));
+			}
+			T.True(stale.Count == 0, "out of date (edit the template, then run `dotnet run -- --generate` or the Unity menu item): " + string.Join(", ", stale));
+		});
+
+		Run("template renderer: placeholders only, unknown placeholders throw", () =>
+		{
+			string r = ModifiedValues.Dev.TemplateRenderer.Render("class Modified{{TypeName}} : ModifiedValue<{{type}}> { int priority; float MulFloat; }\n", "t.txt", "Long", "long", "\r\n");
+			T.True(r.EndsWith("class ModifiedLong : ModifiedValue<long> { int priority; float MulFloat; }\r\n"), "only placeholders replaced: " + r);
+			T.True(r.StartsWith("// Generated from Dev/Templates/t.txt"), "header");
+			T.True(!r.Replace("\r\n", "").Contains("\n"), "line endings normalized");
+			T.Throws<InvalidOperationException>(() => ModifiedValues.Dev.TemplateRenderer.Render("{{Typo}}", "t.txt", "Long", "long", "\n"), "unknown placeholder");
 		});
 
 		Run("ValueChanged: without subscribers Value stays lazy", () =>

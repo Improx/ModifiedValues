@@ -1,3 +1,5 @@
+// Generated from Dev/Templates/ModifiedPropertyDrawer.template.txt by Tools > ModifiedValues > Generate classes and drawers.
+// Don't edit this file: edit the template and regenerate.
 using System.Reflection;
 using UnityEditor;
 using UnityEngine;

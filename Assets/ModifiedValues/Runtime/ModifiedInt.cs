@@ -1,3 +1,5 @@
+// Generated from Dev/Templates/ModifiedDiscrete.template.txt by Tools > ModifiedValues > Generate classes and drawers.
+// Don't edit this file: edit the template and regenerate.
 using System;
 
 namespace ModifiedValues
