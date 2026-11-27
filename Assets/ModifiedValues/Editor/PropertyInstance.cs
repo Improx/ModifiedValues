@@ -19,9 +19,16 @@ namespace ModifiedValues.Editor
 		/// The object at <paramref name="property"/>'s path in its (first) target object,
 		/// or null if it can't be resolved (e.g. a null element).
 		/// </summary>
-		public static object Get(SerializedProperty property)
+		public static object Get(SerializedProperty property) => Get(property, property.serializedObject.targetObject);
+
+		/// <summary>
+		/// The object at <paramref name="property"/>'s path in <paramref name="targetObject"/>
+		/// (e.g. one of serializedObject.targetObjects when editing several objects at once),
+		/// or null if it can't be resolved.
+		/// </summary>
+		public static object Get(SerializedProperty property, UnityEngine.Object targetObject)
 		{
-			object obj = property.serializedObject.targetObject;
+			object obj = targetObject;
 			//"list.Array.data[2]" -> "list[2]"
 			string path = property.propertyPath.Replace(".Array.data[", "[");
 			foreach (string element in path.Split('.'))

@@ -20,6 +20,20 @@ namespace ModifiedValues.Editor
 			return PropertyInstance.Get(property) is ModifiedUlong modValue && modValue.Init ? modValue : null;
 		}
 
+		/// <summary>
+		/// Calls SetDirty on this property's instance in every selected object (multi-object editing).
+		/// </summary>
+		private static void SetDirtyOnAllTargets(SerializedProperty property)
+		{
+			foreach (UnityEngine.Object target in property.serializedObject.targetObjects)
+			{
+				if (PropertyInstance.Get(property, target) is ModifiedUlong modValue && modValue.Init)
+				{
+					modValue.SetDirty();
+				}
+			}
+		}
+
 		// Draw the property inside the given rect
 		public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
 		{
@@ -50,7 +64,15 @@ namespace ModifiedValues.Editor
 			if (property.FindPropertyRelative("_usingSavedBaseValue").boolValue)
 			{
 				//Using saved base value
+				EditorGUI.BeginChangeCheck();
 				EditorGUI.PropertyField(fieldRect, property.FindPropertyRelative("_savedBaseValue"), label);
+				if (EditorGUI.EndChangeCheck())
+				{
+					//Unity writes the field directly, bypassing BaseValue's setter, so mark dirty
+					//ourselves: BecameDirty, ValueChanged and dependents are notified right away.
+					property.serializedObject.ApplyModifiedProperties();
+					SetDirtyOnAllTargets(property);
+				}
 			}
 			else
 			{

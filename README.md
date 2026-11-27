@@ -664,7 +664,7 @@ Like in regular value calculation, a preview modifier will not have effect on th
 
 ## ![][HeaderDecorator] Inspector ![][HeaderDecorator]
 
-Like was shown in the Quickstart Example section, serialized ModifiedValues are displayed in the inspector. Its base value can be modified in the inspector at runtime and edit mode. The current final value is also displayed, as long as the current setting allows it. The setting can be changed in Settings.cs by changing `ShowLatestValue`. The possible modes are `Never`, `OnlyRuntime` and `Always` (default). This also works for ModifiedValues inside arrays, lists and nested `[Serializable]` classes.
+Like was shown in the Quickstart Example section, serialized ModifiedValues are displayed in the inspector. Its base value can be modified in the inspector at runtime and edit mode. Such an edit marks the ModifiedValue dirty right away, like setting `BaseValue` in code, so `BecameDirty`, `ValueChanged` and dependent ModifiedValues are notified immediately. The current final value is also displayed, as long as the current setting allows it. The setting can be changed in Settings.cs by changing `ShowLatestValue`. The possible modes are `Never`, `OnlyRuntime` and `Always` (default). This also works for ModifiedValues inside arrays, lists and nested `[Serializable]` classes.
 
 ![alt text](https://github.com/Improx/ModifiedValues/blob/main/Images/speedInspector2.PNG "Updated value of Speed visible in the inspector")
 
