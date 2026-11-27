@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace ModifiedValues
 {
-	public abstract class ModifiedValue
+	public abstract class ModifiedValue : IDisposable
 	{
 		/// <summary>
 		/// True once a constructor has run. All built-in ModifiedValue types have a parameterless
@@ -376,6 +376,23 @@ namespace ModifiedValues
 				SetDirty();
 			}
 			return detached;
+		}
+
+		/// <summary>
+		/// Detaches all Modifiers and removes all dependencies (both the ones added with
+		/// AddDependency and the ones declared by attached Modifiers).
+		/// Call this when you're done with a ModifiedValue that depends on a longer-lived one
+		/// (e.g. an enemy's stat using AddDynamic(globalDifficulty)): the dependency's BecameDirty
+		/// event holds a reference to every dependent, keeping it from being garbage collected.
+		/// Similarly, an attached Modifier holds a reference to the ModifiedValue through its events.
+		/// ModifiedValues that depend on this one are not affected and keep working.
+		/// This ModifiedValue stays usable afterwards (it's left with just its base value),
+		/// and calling Dispose again does nothing.
+		/// </summary>
+		public void Dispose()
+		{
+			DetachAll();
+			RemoveAllDependencies();
 		}
 
 		/// <summary>

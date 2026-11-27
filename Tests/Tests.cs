@@ -54,6 +54,33 @@ static class Tests
 	static void Run(string n, Action a) => T.Run(n, a);
 	static void Known(string n, Action a) => T.Known(n, a);
 
+	/// <summary>
+	/// Creates a short-lived value depending on a long-lived one (via a dynamic modifier and
+	/// a manual dependency), optionally disposes it, and returns only a weak reference to it.
+	/// Kept out of line so no local keeps it alive.
+	/// </summary>
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+	static WeakReference MakeDependent(ModifiedFloat longLived, Modifier<float> longLivedModifier, bool dispose)
+	{
+		var shortLived = new ModifiedFloat(10);
+		shortLived.AddDynamic(longLived);
+		shortLived.AddDependency(longLived);
+		shortLived.Attach(longLivedModifier);
+		_ = shortLived.Value;
+		if (dispose) shortLived.Dispose();
+		return new WeakReference(shortLived);
+	}
+
+	static bool IsCollected(WeakReference wr)
+	{
+		for (int i = 0; i < 3 && wr.IsAlive; i++)
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+		return !wr.IsAlive;
+	}
+
 	public static void All()
 	{
 		Console.WriteLine("== Basics ==");
@@ -895,6 +922,56 @@ static class Tests
 			mul.Priority = -1; f.Add(0); T.Eq(f.Value, 15f, "priority change drops mul");
 			mul.Priority = 0; mul.Active = false; T.Eq(f.Value, 15f, "inactive");
 			mul.Active = true; T.Eq(f.Value, 25f, "active again");
+		});
+
+		Run("Dispose detaches all modifiers and removes all dependencies", () =>
+		{
+			var dep = new ModifiedFloat(1);
+			var manual = new ModifiedFloat(2);
+			var f = new ModifiedFloat(10);
+			var shared = ModifiedFloat.TemplateAdd(5);
+			var other = new ModifiedFloat(0);
+			other.Attach(shared); f.Attach(shared);
+			f.AddDynamic(dep); f.Mul(2);
+			f.AddDependency(manual);
+			T.Eq(f.Value, 26f, "before"); //Mul before Add: 10 * 2 + 5 + 1
+			T.Eq(f.Dependencies.Count, 2, "deps before");
+
+			f.Dispose();
+			T.Eq(f.Modifiers.Count, 0, "no modifiers");
+			T.Eq(f.Dependencies.Count, 0, "no dependencies");
+			T.Eq(f.Value, 10f, "base value only");
+			dep.BaseValue = 100; manual.BaseValue = 100;
+			T.True(!f.IsDirty, "no longer notified by dependencies");
+			T.Eq(shared.GetAttachedModValues().Count, 1, "shared modifier only on other now");
+			T.Eq(other.Value, 5f, "other unaffected");
+			shared.Order = 1; T.True(!f.IsDirty, "modifier changes no longer reach it");
+
+			f.Dispose(); //idempotent
+			f.Add(1); T.Eq(f.Value, 11f, "still usable");
+		});
+
+		Run("Dispose doesn't affect values depending on the disposed one", () =>
+		{
+			var src = new ModifiedFloat(3);
+			var user = new ModifiedFloat(0);
+			user.AddDynamic(src);
+			src.Add(1);
+			T.Eq(user.Value, 4f, "before");
+			src.Dispose();
+			T.True(user.IsDirty, "notified that src changed");
+			T.Eq(user.Value, 3f, "after");
+			src.BaseValue = 7;
+			T.Eq(user.Value, 7f, "still tracks src");
+		});
+
+		Run("without Dispose a dependency keeps its dependents alive; Dispose lets them be collected", () =>
+		{
+			var longLived = new ModifiedFloat(1);
+			var longLivedModifier = ModifiedFloat.TemplateAdd(1);
+			T.True(!IsCollected(MakeDependent(longLived, longLivedModifier, dispose: false)), "kept alive (the leak)");
+			T.True(IsCollected(MakeDependent(longLived, longLivedModifier, dispose: true)), "collected after Dispose");
+			GC.KeepAlive(longLived); GC.KeepAlive(longLivedModifier);
 		});
 
 		Run("parameterless constructors create fully initialized values", () =>

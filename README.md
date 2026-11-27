@@ -375,6 +375,26 @@ mod.AddDependency(Agility);
 //Speed now becomes dirty whenever Agility does, until mod is detached.
 ```
 
+### Cleaning up with Dispose()
+
+A dependency keeps a reference to every ModifiedValue that depends on it (through its `BecameDirty` event), and an attached modifier keeps a reference to every ModifiedValue it's attached to. So if a short-lived object's ModifiedValue depends on a long-lived one, or has a long-lived modifier attached, the short-lived object can't be garbage collected:
+
+```C#
+//On each enemy. GlobalDifficulty lives for the whole game.
+Damage.MulDynamic(GameManager.GlobalDifficulty);
+```
+
+Here every enemy that was ever spawned stays in memory, and keeps getting notified, as long as `GlobalDifficulty` exists. To prevent this, call `Dispose()` when you're done with the ModifiedValue, for example in `OnDestroy`:
+
+```C#
+private void OnDestroy()
+{
+    Damage.Dispose();
+}
+```
+
+`Dispose()` detaches all modifiers and removes all dependencies (both the ones added with `AddDependency` and the ones from attached modifiers). ModifiedValues that depend on the disposed one are not affected. The ModifiedValue stays usable afterwards with just its base value, and calling `Dispose()` again does nothing. If a ModifiedValue only depends on values owned by the same object, you don't need to dispose it.
+
 ## ![][HeaderDecorator] Handling Modifiers ![][HeaderDecorator]
 
 When a Modifier is attached to a ModifiedValue, it means that it affects its value. When creating modifiers with one of the readily provided methods, such as `Speed.Add(5)`, the modifier returned by this method is automatically attached to Speed.
