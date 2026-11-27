@@ -150,6 +150,120 @@ namespace ModifiedValues
 			return mod;
 		}
 
+		/// <summary>
+		/// Rounds a fractional result to this type, clamping it to the type's range.
+		/// </summary>
+		private static ulong RoundToUlong(double value, RoundingMode rounding)
+		{
+			if (double.IsNaN(value)) return 0;
+			value = rounding.Apply(value);
+			if (value <= ulong.MinValue) return ulong.MinValue;
+			if (value >= ulong.MaxValue) return ulong.MaxValue;
+			return (ulong)value;
+		}
+
+		public static Modifier<ulong> TemplateMulFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
+		{
+			return Modifier<ulong>.NewFromLatest((latestValue) => RoundToUlong(latestValue * (double)amount, rounding), priority, layer, order);
+		}
+
+		/// <summary>
+		/// Multiplies the value by this fractional amount, then rounds the result.
+		/// Stacks multiplicatively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<ulong> MulFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateMulFloat(amount, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<ulong> TemplateMulFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = Modifier<ulong>.NewFromLatest((latestValue) => RoundToUlong(latestValue * (double)amountDynamic.Value, rounding), priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
+		}
+
+		/// <summary>
+		/// Multiplies the value by this fractional amount, then rounds the result.
+		/// Stacks multiplicatively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<ulong> MulFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateMulFloatDynamic(amountDynamic, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<ulong> TemplateAddMultipleFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			return Modifier<ulong>.NewFromLayerStartAndLatest((layerStartValue, latestValue) => RoundToUlong(latestValue + (double)amount * layerStartValue, rounding), priority, layer, order);
+		}
+
+		/// <summary>
+		/// Adds this fractional multiple of the value as it was at the start of this layer, then rounds the result.
+		/// Stacks additively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<ulong> AddMultipleFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateAddMultipleFloat(amount, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<ulong> TemplateAddMultipleFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = Modifier<ulong>.NewFromLayerStartAndLatest((layerStartValue, latestValue) => RoundToUlong(latestValue + (double)amountDynamic.Value * layerStartValue, rounding), priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
+		}
+
+		/// <summary>
+		/// Adds this fractional multiple of the value as it was at the start of this layer, then rounds the result.
+		/// Stacks additively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<ulong> AddMultipleFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateAddMultipleFloatDynamic(amountDynamic, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<ulong> TemplateAddMultipleBaseFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			return Modifier<ulong>.NewFromBaseAndLatest((baseValue, latestValue) => RoundToUlong(latestValue + (double)amount * baseValue, rounding), priority, layer, order);
+		}
+
+		/// <summary>
+		/// Adds this fractional multiple of the base value, then rounds the result.
+		/// Stacks additively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<ulong> AddMultipleBaseFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateAddMultipleBaseFloat(amount, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<ulong> TemplateAddMultipleBaseFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = Modifier<ulong>.NewFromBaseAndLatest((baseValue, latestValue) => RoundToUlong(latestValue + (double)amountDynamic.Value * baseValue, rounding), priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
+		}
+
+		/// <summary>
+		/// Adds this fractional multiple of the base value, then rounds the result.
+		/// Stacks additively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<ulong> AddMultipleBaseFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateAddMultipleBaseFloatDynamic(amountDynamic, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
 		public static Modifier<ulong> TemplateMinCap(ulong amount, int priority = 0, int layer = 0, int order = DefaultOrders.Cap)
 		{
 			return Modifier<ulong>.NewFromLatest((latestValue) => Math.Max(latestValue, amount), priority, layer, order);

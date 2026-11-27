@@ -150,6 +150,120 @@ namespace ModifiedValues
 			return mod;
 		}
 
+		/// <summary>
+		/// Rounds a fractional result to this type, clamping it to the type's range.
+		/// </summary>
+		private static long RoundToLong(double value, RoundingMode rounding)
+		{
+			if (double.IsNaN(value)) return 0;
+			value = rounding.Apply(value);
+			if (value <= long.MinValue) return long.MinValue;
+			if (value >= long.MaxValue) return long.MaxValue;
+			return (long)value;
+		}
+
+		public static Modifier<long> TemplateMulFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
+		{
+			return Modifier<long>.NewFromLatest((latestValue) => RoundToLong(latestValue * (double)amount, rounding), priority, layer, order);
+		}
+
+		/// <summary>
+		/// Multiplies the value by this fractional amount, then rounds the result.
+		/// Stacks multiplicatively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<long> MulFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateMulFloat(amount, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<long> TemplateMulFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = Modifier<long>.NewFromLatest((latestValue) => RoundToLong(latestValue * (double)amountDynamic.Value, rounding), priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
+		}
+
+		/// <summary>
+		/// Multiplies the value by this fractional amount, then rounds the result.
+		/// Stacks multiplicatively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<long> MulFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateMulFloatDynamic(amountDynamic, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<long> TemplateAddMultipleFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			return Modifier<long>.NewFromLayerStartAndLatest((layerStartValue, latestValue) => RoundToLong(latestValue + (double)amount * layerStartValue, rounding), priority, layer, order);
+		}
+
+		/// <summary>
+		/// Adds this fractional multiple of the value as it was at the start of this layer, then rounds the result.
+		/// Stacks additively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<long> AddMultipleFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateAddMultipleFloat(amount, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<long> TemplateAddMultipleFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = Modifier<long>.NewFromLayerStartAndLatest((layerStartValue, latestValue) => RoundToLong(latestValue + (double)amountDynamic.Value * layerStartValue, rounding), priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
+		}
+
+		/// <summary>
+		/// Adds this fractional multiple of the value as it was at the start of this layer, then rounds the result.
+		/// Stacks additively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<long> AddMultipleFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateAddMultipleFloatDynamic(amountDynamic, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<long> TemplateAddMultipleBaseFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			return Modifier<long>.NewFromBaseAndLatest((baseValue, latestValue) => RoundToLong(latestValue + (double)amount * baseValue, rounding), priority, layer, order);
+		}
+
+		/// <summary>
+		/// Adds this fractional multiple of the base value, then rounds the result.
+		/// Stacks additively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<long> AddMultipleBaseFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateAddMultipleBaseFloat(amount, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<long> TemplateAddMultipleBaseFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = Modifier<long>.NewFromBaseAndLatest((baseValue, latestValue) => RoundToLong(latestValue + (double)amountDynamic.Value * baseValue, rounding), priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
+		}
+
+		/// <summary>
+		/// Adds this fractional multiple of the base value, then rounds the result.
+		/// Stacks additively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<long> AddMultipleBaseFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateAddMultipleBaseFloatDynamic(amountDynamic, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
 		public static Modifier<long> TemplateMinCap(long amount, int priority = 0, int layer = 0, int order = DefaultOrders.Cap)
 		{
 			return Modifier<long>.NewFromLatest((latestValue) => Math.Max(latestValue, amount), priority, layer, order);

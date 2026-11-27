@@ -150,6 +150,120 @@ namespace ModifiedValues
 			return mod;
 		}
 
+		/// <summary>
+		/// Rounds a fractional result to this type, clamping it to the type's range.
+		/// </summary>
+		private static int RoundToInt(double value, RoundingMode rounding)
+		{
+			if (double.IsNaN(value)) return 0;
+			value = rounding.Apply(value);
+			if (value <= int.MinValue) return int.MinValue;
+			if (value >= int.MaxValue) return int.MaxValue;
+			return (int)value;
+		}
+
+		public static Modifier<int> TemplateMulFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
+		{
+			return Modifier<int>.NewFromLatest((latestValue) => RoundToInt(latestValue * (double)amount, rounding), priority, layer, order);
+		}
+
+		/// <summary>
+		/// Multiplies the value by this fractional amount, then rounds the result.
+		/// Stacks multiplicatively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<int> MulFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateMulFloat(amount, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<int> TemplateMulFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = Modifier<int>.NewFromLatest((latestValue) => RoundToInt(latestValue * (double)amountDynamic.Value, rounding), priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
+		}
+
+		/// <summary>
+		/// Multiplies the value by this fractional amount, then rounds the result.
+		/// Stacks multiplicatively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<int> MulFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateMulFloatDynamic(amountDynamic, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<int> TemplateAddMultipleFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			return Modifier<int>.NewFromLayerStartAndLatest((layerStartValue, latestValue) => RoundToInt(latestValue + (double)amount * layerStartValue, rounding), priority, layer, order);
+		}
+
+		/// <summary>
+		/// Adds this fractional multiple of the value as it was at the start of this layer, then rounds the result.
+		/// Stacks additively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<int> AddMultipleFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateAddMultipleFloat(amount, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<int> TemplateAddMultipleFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = Modifier<int>.NewFromLayerStartAndLatest((layerStartValue, latestValue) => RoundToInt(latestValue + (double)amountDynamic.Value * layerStartValue, rounding), priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
+		}
+
+		/// <summary>
+		/// Adds this fractional multiple of the value as it was at the start of this layer, then rounds the result.
+		/// Stacks additively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<int> AddMultipleFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateAddMultipleFloatDynamic(amountDynamic, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<int> TemplateAddMultipleBaseFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			return Modifier<int>.NewFromBaseAndLatest((baseValue, latestValue) => RoundToInt(latestValue + (double)amount * baseValue, rounding), priority, layer, order);
+		}
+
+		/// <summary>
+		/// Adds this fractional multiple of the base value, then rounds the result.
+		/// Stacks additively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<int> AddMultipleBaseFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateAddMultipleBaseFloat(amount, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
+		public static Modifier<int> TemplateAddMultipleBaseFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = Modifier<int>.NewFromBaseAndLatest((baseValue, latestValue) => RoundToInt(latestValue + (double)amountDynamic.Value * baseValue, rounding), priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
+		}
+
+		/// <summary>
+		/// Adds this fractional multiple of the base value, then rounds the result.
+		/// Stacks additively, but each modifier rounds separately.
+		/// </summary>
+		public Modifier<int> AddMultipleBaseFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
+		{
+			var mod = TemplateAddMultipleBaseFloatDynamic(amountDynamic, priority, layer, order, rounding);
+			Attach(mod);
+			return mod;
+		}
+
 		public static Modifier<int> TemplateMinCap(int amount, int priority = 0, int layer = 0, int order = DefaultOrders.Cap)
 		{
 			return Modifier<int>.NewFromLatest((latestValue) => Math.Max(latestValue, amount), priority, layer, order);

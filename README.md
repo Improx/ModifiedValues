@@ -165,6 +165,7 @@ Available for `ModifiedInt`. `ModifiedUint`, `ModifiedLong` and `ModifiedUlong`:
 * `MaxCapFinal()`
 * `MinCap()`
 * `MinCapFinal()`
+* `MulFloat()`, `AddMultipleFloat()`, `AddMultipleBaseFloat()`: Same as `Mul()`, `AddMultiple()` and `AddMultipleBase()`, but take a `float` amount (e.g. `Damage.MulFloat(1.5f)` or `Health.AddMultipleFloat(0.1f)` for +10%). The result is rounded back to an integer and clamped to the type's range. Choose the rounding with the optional `rounding` parameter (`RoundingMode.Round` (default, midpoints away from zero), `Floor`, `Ceil` or `Truncate`). Note that each modifier rounds separately, so several modifiers can give a different result than the exact calculation: two `AddMultipleFloat(0.1f)` on 15 give 15 + 2 + 2 = 19, not 18. If you need exact stacking, use a `ModifiedFloat` and round when reading its value. Also beware that `Floor` exposes float imprecision: `10 * 0.7f` is 6.99999..., which floors to 6.
 
 Available for `ModifiedBool`:
 * `Set()`
