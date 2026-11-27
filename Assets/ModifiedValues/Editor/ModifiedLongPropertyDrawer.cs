@@ -34,7 +34,7 @@ namespace ModifiedValues.Editor
 				_modValue = modValue;
 
 				//Without this, the inspector would only update if moving mouse inside it:
-				_modValue.BecameDirty += (s, e) => EditorUtility.SetDirty(_targetObject);
+				InspectorDirtyForwarder.Register(_modValue, _targetObject);
 			}
 
 			EditorGUI.BeginProperty(position, label, property);
