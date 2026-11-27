@@ -482,7 +482,7 @@ public class SwordBuff
 
 If a modifier is in a ModifierGroup, it doesn't necessarily mean that it is attached to anything. ModifierGroup is just a collection with the ability to do the same thing for multiple modifiers at once. You can call `modGroup.SetActive()` or `modGroup.SetInactive()` to toggle the Active status of all modifieres, `modGroup.Attach(modValue)` and `modGroup.Detach(modValue)`, and so on. You add and remove modifiers from a group with the `+=` and `-=` operators, or add with an `Add()` method.
 
-`ModifierGroup` can be iterated through with an `foreach (Modifier mod in modGroup)` clause
+`ModifierGroup` is an `ICollection<Modifier>`: you can iterate it with `foreach`, use LINQ on it directly (`modGroup.Where(m => m.Active)`), and use `Count`, `Contains()`, `Remove()`, `CopyTo()` and `Clear()` (which empties the group without detaching anything). Iteration is in the order modifiers were added, and goes over a snapshot, so adding or removing modifiers while iterating is safe. Adding `null` throws an `ArgumentNullException`.
 
 Some more convenient syntax for `ModifierGroup`:
 ```C#

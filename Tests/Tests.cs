@@ -1028,6 +1028,40 @@ static class Tests
 			m.RemoveDependency(y); T.Eq(m.Dependencies.Count, 1, "modifier remove");
 		});
 
+		Run("ModifierGroup is an ICollection<Modifier>: typed foreach and LINQ", () =>
+		{
+			var a = ModifiedFloat.TemplateAdd(1); var b = ModifiedFloat.TemplateMul(2); var c = ModifiedFloat.TemplateAdd(3);
+			var g = new ModifierGroup { a, b, c };
+			b.Active = false;
+			foreach (var m in g) { Modifier typed = m; T.True(typed != null, "typed element"); }
+			T.Eq(g.Count(m => m.Active), 2, "LINQ without Cast");
+			T.True(g.First() == a && g.Last() == c, "insertion order");
+			T.Eq(g.Count, 3, "Count");
+			T.True(g.Contains(b) && !g.Contains(ModifiedFloat.TemplateAdd(1)) && !g.Contains(null), "Contains");
+			var arr = new Modifier[4]; g.CopyTo(arr, 1);
+			T.True(arr[0] == null && arr[1] == a && arr[2] == b && arr[3] == c, "CopyTo");
+			T.True(g.Remove(b), "Remove"); T.True(!g.Remove(b), "Remove again"); T.True(!g.Remove(null), "Remove null");
+			T.Eq(g.Count, 2, "Count after remove");
+			ICollection<Modifier> col = g;
+			T.True(!col.IsReadOnly, "not read-only");
+			col.Add(a); T.Eq(g.Count, 2, "no duplicates through interface");
+			col.Add(b); T.True(g.Last() == b, "added at end");
+			T.Throws<ArgumentNullException>(() => g.Add(null), "null rejected");
+			var list = new List<Modifier>(g); T.Eq(list.Count, 3, "List from group");
+			col.Clear(); T.Eq(g.Count, 0, "Clear"); T.True(g.IsEmpty, "IsEmpty");
+		});
+
+		Run("ModifierGroup: removing and adding while iterating is safe", () =>
+		{
+			var a = ModifiedFloat.TemplateAdd(1); var b = ModifiedFloat.TemplateAdd(2);
+			var g = new ModifierGroup { a, b };
+			int n = 0;
+			foreach (var m in g) { n++; g.Remove(m); g.Add(ModifiedFloat.TemplateAdd(5)); }
+			T.Eq(n, 2, "iterated the original two");
+			T.Eq(g.Count, 2, "two new ones");
+			T.True(!g.Contains(a) && !g.Contains(b), "originals removed");
+		});
+
 		Run("ModifierGroup.Modifiers is a cached snapshot", () =>
 		{
 			var a = ModifiedFloat.TemplateAdd(1); var b = ModifiedFloat.TemplateAdd(2);

@@ -13,7 +13,7 @@ namespace ModifiedValues
 	/// Note: if a Modifier is in a ModifierGroup, it does not automatically
 	/// mean that it is Attached to a ModifiedValue, or Active.
 	/// </summary>
-	public class ModifierGroup : IEnumerable
+	public class ModifierGroup : ICollection<Modifier>
 	{
 		/// <summary>
 		/// Contained Modifiers in the order they were added. Attach() attaches them in this order,
@@ -32,8 +32,20 @@ namespace ModifiedValues
 		public IReadOnlyList<Modifier> InactiveModifiers => _modifiers.Where(m => !m.Active).ToList().AsReadOnly();
 		public bool IsEmpty => _modifiers.Count == 0;
 
+		/// <summary>
+		/// Number of Modifiers in this group.
+		/// </summary>
+		public int Count => _modifiers.Count;
+
+		bool ICollection<Modifier>.IsReadOnly => false;
+
+		/// <summary>
+		/// Adds the Modifier at the end of this group. Does nothing if it's already in the group
+		/// (duplicates not allowed). Doesn't attach it to anything.
+		/// </summary>
 		public void Add(Modifier mod)
 		{
+			if (mod == null) throw new ArgumentNullException(nameof(mod));
 			if (_modifierSet.Add(mod))
 			{
 				//Duplicates not allowed
@@ -51,13 +63,28 @@ namespace ModifiedValues
 		public static ModifierGroup operator -(ModifierGroup group, Modifier mod)
 		{
 			//If modifier is not in group, will do nothing
-			if (group._modifierSet.Remove(mod))
-			{
-				group._modifiers.Remove(mod);
-				group._modifiersSnapshot = null;
-			}
+			group.Remove(mod);
 			return group;
 		}
+
+		/// <summary>
+		/// Removes the Modifier from this group, without detaching it from anything.
+		/// Returns false if it wasn't in the group.
+		/// </summary>
+		public bool Remove(Modifier mod)
+		{
+			if (mod == null || !_modifierSet.Remove(mod)) return false;
+			_modifiers.Remove(mod);
+			_modifiersSnapshot = null;
+			return true;
+		}
+
+		public bool Contains(Modifier mod) => mod != null && _modifierSet.Contains(mod);
+
+		/// <summary>
+		/// Copies the Modifiers into <paramref name="array"/> starting at <paramref name="arrayIndex"/>, in the order they were added.
+		/// </summary>
+		public void CopyTo(Modifier[] array, int arrayIndex) => _modifiers.CopyTo(array, arrayIndex);
 
 		/// <summary>
 		/// Do something for each Modifier inside this group.
@@ -69,13 +96,16 @@ namespace ModifiedValues
 		}
 
 		/// <summary>
-		/// Enables foreach-statements for ModifierGroup
+		/// Enables foreach-statements and LINQ for ModifierGroup, in the order Modifiers were added.
+		/// Iterates a snapshot, so adding or removing Modifiers while iterating is safe.
 		/// </summary>
 		/// <returns></returns>
-		public IEnumerator GetEnumerator()
+		public IEnumerator<Modifier> GetEnumerator()
 		{
-			return _modifiers.GetEnumerator();
+			return Modifiers.GetEnumerator();
 		}
+
+		IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
 		/// <summary>
 		/// Sets all contained Modifiers as Active.
