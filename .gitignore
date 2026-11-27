@@ -73,3 +73,6 @@ crashlytics-build.properties
 
 #Custom
 /ProjectSettings/Packages
+
+# Standalone runtime test project (Tests/ is outside Assets, Unity ignores it)
+!/Tests/*.csproj

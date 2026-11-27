@@ -1,0 +1,654 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using ModifiedValues;
+
+static class T
+{
+	static int pass, fail, known;
+	static readonly List<string> failures = new();
+
+	public static void Eq<V>(V actual, V expected, string what = "")
+	{
+		bool ok = actual is float f && expected is float e ? Math.Abs(f - e) < 1e-4f
+			: actual is double d && expected is double de ? Math.Abs(d - de) < 1e-9
+			: EqualityComparer<V>.Default.Equals(actual, expected);
+		if (!ok) throw new Exception($"{what}: expected <{expected}>, got <{actual}>");
+	}
+	public static void True(bool c, string what) { if (!c) throw new Exception(what); }
+	public static void Throws<E>(Action a, string what) where E : Exception
+	{
+		try { a(); } catch (E) { return; }
+		throw new Exception($"{what}: expected {typeof(E).Name}");
+	}
+
+	public static void Run(string name, Action a)
+	{
+		try { a(); pass++; Console.WriteLine($"  PASS {name}"); }
+		catch (Exception ex) { fail++; failures.Add($"{name}: {ex.GetType().Name}: {ex.Message}"); Console.WriteLine($"  FAIL {name}: {ex.Message}"); }
+	}
+
+	/// <summary>
+	/// A test for a known, not-yet-fixed bug. Expected to fail; doesn't fail the run.
+	/// If it starts passing, the run fails so the test gets promoted to Run().
+	/// </summary>
+	public static void Known(string name, Action a)
+	{
+		try { a(); }
+		catch (Exception ex) { known++; Console.WriteLine($"  KNOWN {name}: {ex.Message}"); return; }
+		fail++; failures.Add($"{name}: known issue now passes, change Known(...) to Run(...)");
+		Console.WriteLine($"  FAIL {name}: known issue now passes, change Known(...) to Run(...)");
+	}
+
+	static int Main()
+	{
+		Tests.All();
+		Console.WriteLine($"\n{pass} passed, {fail} failed, {known} known issues");
+		foreach (var f in failures) Console.WriteLine(" - " + f);
+		return fail == 0 ? 0 : 1;
+	}
+}
+
+static class Tests
+{
+	static void Run(string n, Action a) => T.Run(n, a);
+	static void Known(string n, Action a) => T.Known(n, a);
+
+	public static void All()
+	{
+		Console.WriteLine("== Basics ==");
+		Run("base value, implicit conversions, ToString", () =>
+		{
+			ModifiedFloat f = 10f;
+			float v = f;
+			T.Eq(v, 10f, "implicit to T");
+			T.Eq(f.BaseValue, 10f, "BaseValue");
+			T.Eq(f.ToString(), 10f.ToString(), "ToString");
+			T.True(f.Init, "Init");
+			ModifiedValue<string> s = new ModifiedValue<string>((string)null);
+			T.Eq(s.ToString(), null, "null ToString");
+		});
+
+		Run("all Modify* shorthands", () =>
+		{
+			var f = new ModifiedFloat(10);
+			f.ModifyFromBase(b => b + 1); T.Eq(f.Value, 11f, "FromBase");
+			f.DetachAll(); f.ModifyFromLatest(l => l * 2); T.Eq(f.Value, 20f, "FromLatest");
+			f.DetachAll(); f.ModifyFromLayerStart(s => s + 3); T.Eq(f.Value, 13f, "FromLayerStart");
+			f.DetachAll(); f.ModifyFromBaseAndLayerStart((b, s) => b + s); T.Eq(f.Value, 20f, "FromBaseAndLayerStart");
+			f.DetachAll(); f.ModifyFromBaseAndLatest((b, l) => b * l); T.Eq(f.Value, 100f, "FromBaseAndLatest");
+			f.DetachAll(); f.ModifyFromLayerStartAndLatest((s, l) => s - l + 7); T.Eq(f.Value, 7f, "FromLayerStartAndLatest");
+			f.DetachAll(); f.Modify((b, s, l) => b + s + l); T.Eq(f.Value, 30f, "Modify");
+		});
+
+		Run("default order within layer: Set, AddFraction, Mul, Add, Cap", () =>
+		{
+			var f = new ModifiedFloat(10);
+			f.MaxCap(100);
+			f.Add(5);
+			f.Mul(2);
+			f.AddFraction(0.5f);
+			f.Set(20);
+			// Set 20 -> +0.5*layerStart(10)=25 -> *2=50 -> +5=55 (AddFraction is relative to layer start, per README)
+			T.Eq(f.Value, 55f, "value");
+			f.Mul(3); // 25*2*3=150 +5 -> cap 100
+			T.Eq(f.Value, 100f, "capped");
+		});
+
+		Run("AddFraction uses layer start, AddFractionBase uses base", () =>
+		{
+			var f = new ModifiedFloat(10);
+			f.Add(10, layer: 0);
+			f.AddFraction(1f, layer: 1);     // + layerStart(20) => 40
+			f.AddFractionBase(1f, layer: 1); // + base(10) => 50
+			T.Eq(f.Value, 50f, "value");
+		});
+
+		Run("layers applied ascending regardless of attach order", () =>
+		{
+			var f = new ModifiedFloat(1);
+			f.Mul(10, layer: 5);
+			f.Add(1, layer: -3);
+			T.Eq(f.Value, 20f, "(1+1)*10");
+		});
+
+		Run("priority: only highest priority per layer applies", () =>
+		{
+			var f = new ModifiedFloat(10);
+			f.Add(1, priority: 0);
+			f.Add(100, priority: 2);
+			f.Add(200, priority: 2);
+			f.Add(5, priority: 0, layer: 1); // other layer unaffected
+			T.Eq(f.Value, 315f, "value");
+		});
+
+		Run("custom Order", () =>
+		{
+			var f = new ModifiedFloat(10);
+			f.Mul(2, order: 1);
+			f.Add(5, order: 0);
+			T.Eq(f.Value, 30f, "(10+5)*2");
+		});
+
+		Run("inactive modifiers ignored; inactive high-prio doesn't block", () =>
+		{
+			var f = new ModifiedFloat(10);
+			f.Add(1);
+			var hi = f.Add(100, priority: 5);
+			hi.Active = false;
+			T.Eq(f.Value, 11f, "inactive hi ignored");
+			T.Eq(f.ActiveModifiers.Count, 1, "ActiveModifiers");
+			T.Eq(f.InactiveModifiers.Count, 1, "InactiveModifiers");
+			hi.Active = true;
+			T.Eq(f.Value, 110f, "hi active");
+		});
+
+		Run("ValueUpToLayer", () =>
+		{
+			var f = new ModifiedFloat(1);
+			f.Add(1, layer: 0); f.Mul(3, layer: 1); f.Add(100, layer: 2);
+			T.Eq(f.ValueUpToLayer(0), 2f, "<=0");
+			T.Eq(f.ValueUpToLayer(1), 6f, "<=1");
+			T.Eq(f.ValueUpToLayer(-1), 1f, "<=-1");
+			T.Eq(f.Value, 106f, "all");
+		});
+
+		Run("MinCapFinal/MaxCapFinal apply after everything, beat priority", () =>
+		{
+			var f = new ModifiedFloat(10);
+			f.MaxCapFinal(50);
+			f.Add(1000, priority: 999, layer: 999);
+			T.Eq(f.Value, 50f, "max final");
+			var g = new ModifiedFloat(10);
+			g.MinCapFinal(0);
+			g.Add(-1000, priority: 5, layer: 50);
+			T.Eq(g.Value, 0f, "min final");
+		});
+
+		Console.WriteLine("== Dirty flag ==");
+		Run("lazy evaluation: op only re-run when dirty", () =>
+		{
+			int calls = 0;
+			var f = new ModifiedFloat(10);
+			f.ModifyFromLatest(l => { calls++; return l + 1; });
+			_ = f.Value; _ = f.Value; _ = f.Value;
+			T.Eq(calls, 1, "calls");
+			T.True(!f.IsDirty, "not dirty after read");
+			f.BaseValue = 20;
+			T.True(f.IsDirty, "dirty after base set");
+			T.Eq(f.Value, 21f, "value");
+			T.Eq(calls, 2, "calls after change");
+		});
+
+		Run("every modifier property change marks dirty", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var m = f.Add(1);
+			void Check(Action a, string what) { _ = f.Value; T.True(!f.IsDirty, "clean"); a(); T.True(f.IsDirty, what); }
+			Check(() => m.Active = false, "Active");
+			Check(() => m.Priority = 3, "Priority");
+			Check(() => m.Layer = 3, "Layer");
+			Check(() => m.Order = 3, "Order");
+			Check(() => m.Operation = (a, b, c) => c, "Operation");
+			Check(() => m.SetOperationFromBase(b => b), "SetOperationFromBase");
+			Check(() => m.SetOperationFromIgnored(() => 0), "SetOperationFromIgnored");
+			Check(() => f.Detach(m), "Detach");
+			Check(() => f.Attach(m), "Attach");
+			Check(() => f.BaseValue = 1, "BaseValue");
+			Check(() => f.BaseValueGetter = () => 2, "BaseValueGetter");
+		});
+
+		Run("BecameDirty fires on change", () =>
+		{
+			var f = new ModifiedFloat(10);
+			int n = 0; f.BecameDirty += (s, e) => n++;
+			var m = f.Add(1); m.Active = false; f.BaseValue = 3;
+			T.True(n >= 3, $"fired {n} times");
+		});
+
+		Run("external BaseValueGetter change detected on read", () =>
+		{
+			float ext = 5;
+			var f = new ModifiedFloat(() => ext);
+			f.Mul(2);
+			T.Eq(f.Value, 10f, "first");
+			ext = 7;
+			T.Eq(f.Value, 14f, "after ext change");
+		});
+
+		Run("UpdateEveryTime picks up impure operation", () =>
+		{
+			float ext = 1;
+			var f = new ModifiedFloat(0, updateEveryTime: true);
+			f.ModifyFromLatest(l => l + ext);
+			T.Eq(f.Value, 1f, "first");
+			ext = 9;
+			T.Eq(f.Value, 9f, "second");
+			var g = new ModifiedFloat(0);
+			g.ModifyFromLatest(l => l + ext);
+			_ = g.Value; ext = 3;
+			T.Eq(g.Value, 9f, "without UpdateEveryTime stays cached");
+		});
+
+		Run("detached modifier no longer dirties value (no leaked handler)", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var m = f.Add(1);
+			f.Detach(m);
+			_ = f.Value;
+			m.Active = false; m.Order = 5;
+			T.True(!f.IsDirty, "still clean");
+			T.Eq(m.GetAttachedModValues().Count, 0, "no attached");
+		});
+
+		Console.WriteLine("== Attach/Detach ==");
+		Run("duplicate attach rejected", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var m = ModifiedFloat.TemplateAdd(1);
+			T.True(f.Attach(m), "first");
+			T.True(!f.Attach(m), "second");
+			T.Eq(f.Modifiers.Count, 1, "count");
+			T.Eq(f.Value, 11f, "applied once");
+		});
+
+		Run("Detach / DetachAll / DetachWhere return values", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var a = f.Add(1); var b = f.Add(2); var c = f.Mul(3);
+			T.True(f.Detach(a), "detach a");
+			T.True(!f.Detach(a), "detach a again");
+			T.True(f.DetachWhere(m => m.Order == DefaultOrders.Mul), "detachwhere");
+			T.True(!f.DetachWhere(m => m.Order == DefaultOrders.Mul), "detachwhere none");
+			T.Eq(f.Value, 12f, "value");
+			T.True(f.DetachAll(), "detachall");
+			T.True(!f.DetachAll(), "detachall empty");
+			T.Eq(f.Value, 10f, "base");
+		});
+
+		Run("one modifier on many values: GetAttachedModValues / DetachFromAll / DetachFrom", () =>
+		{
+			var a = new ModifiedFloat(1); var b = new ModifiedFloat(2); var c = new ModifiedFloat(3);
+			var m = ModifiedFloat.TemplateMul(10);
+			a.Attach(m); b.Attach(m); c.Attach(m);
+			T.Eq(m.GetAttachedModValues().Count, 3, "attached");
+			m.DetachFrom(b);
+			T.Eq(b.Value, 2f, "b detached");
+			T.Eq(m.GetAttachedModValues().Count, 2, "attached after DetachFrom");
+			m.Active = false;
+			T.Eq(a.Value + c.Value, 4f, "both inactive");
+			m.Active = true;
+			m.DetachFromAll();
+			T.Eq(a.Value + c.Value, 4f, "detached all");
+			T.Eq(m.GetAttachedModValues().Count, 0, "none attached");
+		});
+
+		Run("Copy is unattached, keeps props and Active", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var m = f.Mul(2, priority: 3, layer: 4, order: 5);
+			m.Active = false;
+			var c = m.Copy();
+			T.Eq(c.GetAttachedModValues().Count, 0, "unattached");
+			T.Eq((c.Priority, c.Layer, c.Order, c.Active), (3, 4, 5, false), "props");
+			c.Active = true; f.Attach(c);
+			T.Eq(f.Value, 20f, "copy works");
+		});
+
+		Run("Set / SetDynamic / TemplateSet", () =>
+		{
+			var f = new ModifiedFloat(10);
+			f.Add(1);
+			var s = f.Set(50);
+			T.Eq(f.Value, 51f, "Set then Add");
+			f.Detach(s);
+			var src = new ModifiedFloat(7);
+			f.SetDynamic(src);
+			T.Eq(f.Value, 8f, "SetDynamic");
+			src.BaseValue = 70;
+			T.True(f.IsDirty, "dirty via dependency");
+			T.Eq(f.Value, 71f, "SetDynamic updated");
+		});
+
+		Console.WriteLine("== Dependencies ==");
+		Run("AddDependency propagates dirty, Remove stops it", () =>
+		{
+			var speed = new ModifiedFloat(5);
+			var dist = new ModifiedFloat(() => speed * 2);
+			T.True(dist.AddDependency(speed), "add");
+			T.True(!dist.AddDependency(speed), "add dup");
+			_ = dist.Value;
+			speed.Mul(3);
+			T.True(dist.IsDirty, "dirty");
+			T.Eq(dist.Value, 30f, "value");
+			T.True(dist.RemoveDependency(speed), "remove");
+			T.True(!dist.RemoveDependency(speed), "remove again");
+			_ = dist.Value; speed.Add(1);
+			T.True(!dist.IsDirty, "not dirty after remove");
+			T.Eq(dist.Value, 32f, "but still recomputes on read via base compare");
+			T.Throws<ArgumentNullException>(() => dist.AddDependency(null), "null");
+		});
+
+		Run("ctor with dependency; RemoveAllDependencies", () =>
+		{
+			var a = new ModifiedFloat(1); var b = new ModifiedFloat(2);
+			var c = new ModifiedFloat(() => a + b, a);
+			c.AddDependency(b);
+			T.Eq(c.Dependencies.Count, 2, "deps");
+			T.Eq(c.RemoveAllDependencies(), 2, "removed");
+			T.Eq(c.Dependencies.Count, 0, "none");
+		});
+
+		Run("dependency chain a->b->c", () =>
+		{
+			var a = new ModifiedFloat(1);
+			var b = new ModifiedFloat(() => a * 2, a);
+			var c = new ModifiedFloat(() => b + 1, b);
+			T.Eq(c.Value, 3f, "init");
+			a.Add(1);
+			T.True(c.IsDirty, "c dirty");
+			T.Eq(c.Value, 5f, "propagated");
+		});
+
+		Run("dynamic modifier: updates, tracks & releases dependency", () =>
+		{
+			var bonus = new ModifiedFloat(5);
+			var f = new ModifiedFloat(10);
+			var m = f.AddDynamic(bonus);
+			T.Eq(f.Value, 15f, "init");
+			T.Eq(f.Dependencies.Count, 1, "dep tracked");
+			int n = 0; f.BecameDirty += (s, e) => n++;
+			bonus.Mul(2);
+			T.True(n > 0 && f.IsDirty, "BecameDirty fired");
+			T.Eq(f.Value, 20f, "updated");
+			f.Detach(m);
+			T.Eq(f.Dependencies.Count, 0, "released");
+			_ = f.Value; bonus.Add(1);
+			T.True(!f.IsDirty, "no longer dirtied");
+		});
+
+		Run("refcount: manual + modifier dependency on same value", () =>
+		{
+			var bonus = new ModifiedFloat(5);
+			var f = new ModifiedFloat(10);
+			f.AddDependency(bonus);
+			var m = f.AddDynamic(bonus);
+			f.RemoveDependency(bonus);
+			_ = f.Value; bonus.Add(1);
+			T.True(f.IsDirty, "still subscribed via modifier");
+			f.Detach(m);
+			T.Eq(f.Dependencies.Count, 0, "gone");
+			int handlers = 0; _ = f.Value;
+			f.BecameDirty += (s, e) => handlers++;
+			bonus.Add(1);
+			T.Eq(handlers, 0, "fully unsubscribed");
+		});
+
+		Run("two dynamic mods with same dependency; detach one", () =>
+		{
+			var bonus = new ModifiedFloat(1);
+			var f = new ModifiedFloat(0);
+			var m1 = f.AddDynamic(bonus); var m2 = f.MulDynamic(bonus);
+			f.Detach(m1);
+			_ = f.Value; bonus.BaseValue = 4;
+			T.True(f.IsDirty, "still dirty via m2");
+			T.Eq(f.Value, 0f, "0*4");
+		});
+
+		Run("template dynamic shared across values; detach from one", () =>
+		{
+			var amt = new ModifiedFloat(2);
+			var m = ModifiedFloat.TemplateMulDynamic(amt);
+			var a = new ModifiedFloat(1); var b = new ModifiedFloat(10);
+			a.Attach(m); b.Attach(m);
+			T.Eq(a.Value + b.Value, 22f, "init");
+			a.Detach(m);
+			_ = b.Value; _ = a.Value;
+			amt.BaseValue = 3;
+			T.True(b.IsDirty && !a.IsDirty, "only b dirty");
+			T.Eq(b.Value, 30f, "b");
+		});
+
+		Run("Modifier.AddDependency/RemoveDependency after attach", () =>
+		{
+			var ext = new ModifiedFloat(1);
+			var f = new ModifiedFloat(0);
+			var m = f.ModifyFromLatest(l => l + ext);
+			_ = f.Value; ext.BaseValue = 2;
+			T.True(!f.IsDirty, "not tracked yet");
+			T.True(m.AddDependency(ext), "add");
+			T.True(!m.AddDependency(ext), "dup");
+			_ = f.Value; ext.BaseValue = 3;
+			T.True(f.IsDirty, "tracked");
+			T.Eq(f.Value, 3f, "value");
+			T.True(m.RemoveDependency(ext), "remove");
+			ext.BaseValue = 4;
+			T.True(!f.IsDirty, "untracked");
+			T.Throws<ArgumentNullException>(() => m.AddDependency(null), "null");
+		});
+
+		Run("Copy keeps modifier dependencies", () =>
+		{
+			var amt = new ModifiedFloat(2);
+			var c = ModifiedFloat.TemplateAddDynamic(amt).Copy();
+			var f = new ModifiedFloat(0); f.Attach(c);
+			T.Eq(f.Dependencies.Count, 1, "dep");
+			_ = f.Value; amt.BaseValue = 5;
+			T.Eq(f.Value, 5f, "value");
+		});
+
+		Run("all float Dynamic variants follow their source", () =>
+		{
+			var amt = new ModifiedFloat(0.5f);
+			var f = new ModifiedFloat(10);
+			f.AddFractionDynamic(amt);
+			f.AddFractionBaseDynamic(amt);
+			T.Eq(f.Value, 20f, "10+5+5");
+			f.DetachAll();
+			f.MinCapDynamic(amt); f.MaxCapDynamic(amt);
+			amt.BaseValue = 4;
+			T.Eq(f.Value, 4f, "caps");
+			f.DetachAll(); f.MinCapFinalDynamic(amt); f.BaseValue = 1;
+			T.Eq(f.Value, 4f, "min final dyn");
+			f.DetachAll(); f.MaxCapFinalDynamic(amt); f.BaseValue = 10;
+			T.Eq(f.Value, 4f, "max final dyn");
+		});
+
+		Console.WriteLine("== Preview ==");
+		Run("Preview methods don't mutate", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var a = f.Add(5);
+			var b = ModifiedFloat.TemplateMul(2);
+			var inactive = ModifiedFloat.TemplateMul(100); inactive.Active = false;
+			T.Eq(f.PreviewValue(b), 25f, "attach");
+			T.Eq(f.PreviewValueDetach(a), 10f, "detach");
+			T.Eq(f.PreviewValue(b, a), 20f, "attach+detach");
+			T.Eq(f.PreviewValue(inactive), 15f, "inactive ignored");
+			T.Eq(f.PreviewValue(a), 15f, "duplicate not doubled");
+			var g = new ModifierGroup { b, inactive };
+			T.Eq(f.PreviewValue(g), 25f, "group");
+			T.Eq(f.PreviewValueDetach(new ModifierGroup { a }), 10f, "group detach");
+			T.Eq(f.PreviewValue(g, new ModifierGroup { a }), 20f, "group both");
+			T.Eq(f.Value, 15f, "unchanged");
+			T.Eq(f.Modifiers.Count, 1, "no attach");
+		});
+
+		Console.WriteLine("== ModifierGroup ==");
+		Run("group ops", () =>
+		{
+			var f = new ModifiedFloat(10); var g2 = new ModifiedFloat(1);
+			var add = ModifiedFloat.TemplateAdd(5); var mul = ModifiedFloat.TemplateMul(2);
+			var grp = new ModifierGroup();
+			T.True(grp.IsEmpty, "empty");
+			grp += add; grp += mul; grp += add;
+			T.Eq(grp.Modifiers.Count, 2, "no dup");
+			grp.Attach(f); grp.Attach(g2);
+			T.Eq(f.Value, 25f, "attached");
+			grp.SetInactive(); T.Eq(f.Value, 10f, "inactive"); T.Eq(grp.InactiveModifiers.Count, 2, "inactive list");
+			grp.SetActive(); T.Eq(f.Value, 25f, "active"); T.Eq(grp.ActiveModifiers.Count, 2, "active list");
+			grp.Detach(f); T.Eq(f.Value, 10f, "detached f"); T.Eq(g2.Value, 7f, "g2 still");
+			grp.Attach(f);
+			grp.DetachWhere(m => m == mul);
+			T.Eq(f.Value + g2.Value, 21f, "DetachWhere");
+			T.Eq(grp.Modifiers.Count, 2, "DetachWhere keeps in group");
+			grp.RemoveAndDetachWhere(m => m == add);
+			T.Eq(f.Value + g2.Value, 11f, "RemoveAndDetachWhere");
+			T.Eq(grp.Modifiers.Count, 1, "removed");
+			grp -= mul; T.True(grp.IsEmpty, "-=");
+			int n = 0; grp += add; grp.ForEach(m => n++); foreach (var m in grp) n++;
+			T.Eq(n, 2, "ForEach+enumerate");
+			grp.Attach(f); grp.ClearAndDetach();
+			T.Eq(f.Value, 10f, "ClearAndDetach");
+			T.True(grp.IsEmpty, "cleared");
+			grp += add; f.Attach(add); grp.Clear();
+			T.Eq(f.Value, 15f, "Clear doesn't detach");
+			grp += add; grp.DetachFromAll();
+			T.Eq(f.Value, 10f, "DetachFromAll");
+		});
+
+		Console.WriteLine("== ModifiedBool ==");
+		Run("bool ops & order", () =>
+		{
+			var b = new ModifiedBool(true);
+			b.Not(); T.Eq(b.Value, false, "Not");
+			b.Or(true); T.Eq(b.Value, true, "Not then Or");
+			b.DetachAll(); b.And(false); T.Eq(b.Value, false, "And");
+			b.DetachAll(); b.Xor(true); T.Eq(b.Value, false, "Xor");
+			b.DetachAll(); b.BaseValue = false; b.Imply(false); T.Eq(b.Value, true, "F->F");
+			b.DetachAll(); b.BaseValue = true; b.Imply(false); T.Eq(b.Value, false, "T->F");
+		});
+		Run("bool dynamic ops", () =>
+		{
+			var o = new ModifiedBool(false);
+			var b = new ModifiedBool(true);
+			b.AndDynamic(o); T.Eq(b.Value, false, "AndDyn"); o.BaseValue = true; T.Eq(b.Value, true, "AndDyn upd");
+			b.DetachAll(); b.OrDynamic(o); o.BaseValue = false; b.BaseValue = false; T.Eq(b.Value, false, "OrDyn");
+			b.DetachAll(); b.XorDynamic(o); o.BaseValue = true; T.Eq(b.Value, true, "XorDyn");
+			b.DetachAll(); b.BaseValue = true; b.ImplyDynamic(o); o.BaseValue = false; T.True(b.IsDirty, "dirty"); T.Eq(b.Value, false, "ImplyDyn");
+			ModifiedBool imp = false; T.Eq((bool)imp, false, "implicit");
+		});
+
+		Console.WriteLine("== Integer types ==");
+		Run("int basic ops", () =>
+		{
+			var i = new ModifiedInt(10);
+			i.Add(5); i.Mul(2); i.AddMultiple(1); i.AddMultipleBase(1, layer: 1);
+			// layer0: AddMultiple(10)=20, Mul=40, Add=45; layer1: +base 10 => 55
+			T.Eq(i.Value, 55, "value");
+			i.DetachAll(); i.Add(-100); i.MinCap(0); T.Eq(i.Value, 0, "mincap");
+			i.DetachAll(); i.MaxCapFinal(3); i.Add(100, layer: 9); T.Eq(i.Value, 3, "maxcapfinal");
+		});
+
+		Run("int MulFloat rounding modes", () =>
+		{
+			int Mf(int b, float a, RoundingMode r) { var i = new ModifiedInt(b); i.MulFloat(a, rounding: r); return i.Value; }
+			T.Eq(Mf(5, 0.5f, RoundingMode.Round), 3, "2.5 round");
+			T.Eq(Mf(-5, 0.5f, RoundingMode.Round), -3, "-2.5 round");
+			T.Eq(Mf(5, 0.5f, RoundingMode.Floor), 2, "floor");
+			T.Eq(Mf(-5, 0.5f, RoundingMode.Floor), -3, "-floor");
+			T.Eq(Mf(5, 0.5f, RoundingMode.Ceil), 3, "ceil");
+			T.Eq(Mf(-5, 0.5f, RoundingMode.Truncate), -2, "trunc");
+			T.Eq(Mf(10, 1.5f, RoundingMode.Round), 15, "1.5x");
+			T.Eq(Mf(int.MaxValue, 2f, RoundingMode.Round), int.MaxValue, "clamp max");
+			T.Eq(Mf(int.MaxValue, -2f, RoundingMode.Round), int.MinValue, "clamp min");
+			T.Eq(Mf(10, float.NaN, RoundingMode.Round), 0, "NaN");
+			T.Eq(Mf(10, float.PositiveInfinity, RoundingMode.Round), int.MaxValue, "inf");
+			T.Eq(Mf(0, float.PositiveInfinity, RoundingMode.Round), 0, "0*inf=NaN->0");
+		});
+
+		Run("int AddMultipleFloat / BaseFloat / dynamic", () =>
+		{
+			var i = new ModifiedInt(10);
+			i.Add(10, layer: 0);
+			i.AddMultipleFloat(0.25f, layer: 1);     // 20 + 5 = 25
+			i.AddMultipleBaseFloat(0.25f, layer: 1); // + 2.5 -> 27.5 round -> 28
+			T.Eq(i.Value, 28, "value");
+			var amt = new ModifiedFloat(0.5f);
+			var j = new ModifiedInt(10);
+			j.MulFloatDynamic(amt); T.Eq(j.Value, 5, "mulfloat dyn");
+			amt.BaseValue = 2; T.Eq(j.Value, 20, "updated");
+			j.DetachAll(); j.AddMultipleFloatDynamic(amt); T.Eq(j.Value, 30, "addmult dyn");
+			j.DetachAll(); j.AddMultipleBaseFloatDynamic(amt); amt.BaseValue = 1; T.Eq(j.Value, 20, "addmultbase dyn");
+			var d = new ModifiedInt(3); j.DetachAll(); j.AddMultipleDynamic(d); j.MulDynamic(d); j.AddDynamic(d); j.AddMultipleBaseDynamic(d, layer: 1);
+			// (10 + 30)*3 + 3 = 123 ; layer1 + 3*10 = 153
+			T.Eq(j.Value, 153, "int dynamics");
+		});
+
+		Run("uint clamps negatives to 0", () =>
+		{
+			var u = new ModifiedUint(10);
+			u.MulFloat(-1f); T.Eq(u.Value, 0u, "neg->0");
+			u.DetachAll(); u.MulFloat(0.75f, rounding: RoundingMode.Floor); T.Eq(u.Value, 7u, "floor");
+		});
+
+		Run("long / ulong", () =>
+		{
+			var l = new ModifiedLong(long.MaxValue / 2);
+			l.MulFloat(4f); T.Eq(l.Value, long.MaxValue, "long clamp");
+			var ul = new ModifiedUlong(5); ul.Add(5); ul.Mul(3); T.Eq(ul.Value, 20ul, "ulong: 5*3+5");
+			ul.DetachAll(); ul.MulFloat(1e30f); T.Eq(ul.Value, ulong.MaxValue, "ulong clamp");
+		});
+
+		Console.WriteLine("== Double / Decimal ==");
+		Run("double", () =>
+		{
+			var d = new ModifiedDouble(10); d.AddFraction(0.1); d.Mul(2); d.Add(1); d.MaxCap(100);
+			T.Eq(d.Value, 23.0, "value");
+		});
+		Run("decimal", () =>
+		{
+			var d = new ModifiedDecimal(10m); d.AddFraction(0.1m); d.Mul(2m); d.Add(0.01m);
+			T.Eq(d.Value, 22.01m, "value");
+			var amt = new ModifiedDecimal(1m); d.AddDynamic(amt); amt.BaseValue = 2m; T.Eq(d.Value, 24.01m, "dyn");
+		});
+
+		Console.WriteLine("== Generic ModifiedValue<T> ==");
+		Run("custom T (string)", () =>
+		{
+			var s = new ModifiedValue<string>("a");
+			s.ModifyFromLatest(x => x + "b", layer: 1);
+			s.ModifyFromLatest(x => x + "c", layer: 0);
+			T.Eq(s.Value, "acb", "layers");
+			var src = new ModifiedValue<string>("X");
+			s.SetDynamic(src);
+			T.Eq(s.Value, "Xcb", "SetDynamic");
+			src.BaseValue = "Y"; T.Eq(s.Value, "Ycb", "updated");
+		});
+
+		Console.WriteLine("== Edge cases & known issues ==");
+		Known("UseSavedBaseValue restores saved value after a getter", () =>
+		{
+			var f = new ModifiedFloat(10);
+			f.BaseValueGetter = () => 99;
+			f.UseSavedBaseValue();
+			T.Eq(f.BaseValue, 10f, "base value after UseSavedBaseValue");
+		});
+
+		Known("attaching a modifier of the wrong type fails at Attach, not later", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var im = ModifiedInt.TemplateAdd(1);
+			bool attached;
+			try { attached = f.Attach(im); } catch (Exception) { return; }
+			try { _ = f.Value; } catch (InvalidCastException) { throw new Exception($"Attach returned {attached}; reading Value then throws InvalidCastException"); }
+		});
+
+		Run("mutating modifiers from a BecameDirty handler during DetachAll", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var a = f.Add(1); var b = f.Add(2); var c = f.Add(3);
+			bool once = false;
+			f.BecameDirty += (s, e) => { if (!once) { once = true; f.Detach(c); } };
+			f.DetachAll();
+			T.Eq(f.Modifiers.Count, 0, "all gone");
+		});
+
+		Run("SetDirty from inside an operation doesn't recurse forever", () =>
+		{
+			var f = new ModifiedFloat(10);
+			f.ModifyFromLatest(l => { f.SetDirty(); return l + 1; });
+			T.Eq(f.Value, 11f, "value");
+		});
+	}
+}
