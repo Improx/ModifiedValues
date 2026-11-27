@@ -924,6 +924,98 @@ static class Tests
 			mul.Active = true; T.Eq(f.Value, 25f, "active again");
 		});
 
+		Run("ValueChanged: without subscribers Value stays lazy", () =>
+		{
+			int calcs = 0;
+			var f = new ModifiedFloat(10);
+			f.ModifyFromLatest(l => { calcs++; return l; });
+			_ = f.Value; calcs = 0;
+			f.Add(1); f.Add(2);
+			T.Eq(calcs, 0, "no eager recalculation"); T.True(f.IsDirty, "dirty");
+		});
+
+		Run("ValueChanged reports old and new value for each kind of change", () =>
+		{
+			var dep = new ModifiedFloat(1);
+			var f = new ModifiedFloat(10);
+			var events = new List<(object sender, float oldV, float newV)>();
+			f.ValueChanged += (s, e) => events.Add((s, e.OldValue, e.NewValue));
+			var add = f.Add(5);
+			T.Eq(events.Count, 1, "attach"); T.True(events[0].sender == f, "sender");
+			T.Eq(events[0].oldV, 10f, "old"); T.Eq(events[0].newV, 15f, "new");
+			T.True(!f.IsDirty, "recalculated eagerly");
+			f.Add(0); T.Eq(events.Count, 1, "no event when value doesn't change");
+			f.BaseValue = 20; T.Eq(events.Last().newV, 25f, "BaseValue");
+			add.Active = false; T.Eq(events.Last().newV, 20f, "modifier change");
+			f.MulDynamic(dep); dep.BaseValue = 3; T.Eq(events.Last().newV, 60f, "through dependency");
+			T.Eq(events.Count, 4, "MulDynamic by 1 didn't change the value");
+			f.Detach(add); T.Eq(events.Count, 4, "detaching inactive modifier: no change, no event");
+			f.DetachAll(); T.Eq(events.Last().newV, 20f, "detach all");
+		});
+
+		Run("ValueChanged: unnotified getter changes are reported on the next read", () =>
+		{
+			float src = 1;
+			var f = new ModifiedFloat(() => src);
+			float reported = float.NaN;
+			f.ValueChanged += (s, e) => reported = e.NewValue;
+			src = 7;
+			T.True(float.IsNaN(reported), "nobody notified yet");
+			T.Eq(f.Value, 7f, "read");
+			T.Eq(reported, 7f, "reported on read");
+		});
+
+		Run("ValueChanged: a group attach reports each step, ending at the final value", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var news = new List<float>();
+			f.ValueChanged += (s, e) => news.Add(e.NewValue);
+			var g = new ModifierGroup { ModifiedFloat.TemplateAdd(1), ModifiedFloat.TemplateAdd(2), ModifiedFloat.TemplateMul(2) };
+			g.Attach(f);
+			T.True(news.SequenceEqual(new[] { 11f, 13f, 23f }), string.Join(",", news)); //Mul applies before Add
+		});
+
+		Run("ValueChanged: changes made by handlers are reported too, without recursion", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var news = new List<float>();
+			f.ValueChanged += (s, e) => { news.Add(e.NewValue); if (e.NewValue > 100) f.BaseValue = 100; };
+			f.Mul(20); //200 -> handler sets base 100 -> 2000 -> base already 100: no further change
+			T.True(news.SequenceEqual(new[] { 200f, 2000f }), string.Join(",", news));
+			T.Eq(f.Value, 2000f, "consistent");
+		});
+
+		Run("ValueChanged: handlers that keep changing the value throw", () =>
+		{
+			var f = new ModifiedFloat(0);
+			bool on = true;
+			f.ValueChanged += (s, e) => { if (on) f.BaseValue = f.BaseValue + 1; };
+			T.Throws<CircularDependencyException>(() => f.BaseValue = 1, "endless");
+			on = false;
+		});
+
+		Run("ValueChanged: a change during a calculation is reported with the settled value", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var news = new List<float>();
+			f.ValueChanged += (s, e) => news.Add(e.NewValue);
+			bool once = false;
+			f.ModifyFromLatest(l => { if (!once) { once = true; f.Add(100); } return l + 1; });
+			T.Eq(news.Last(), 111f, "final value reported");
+			T.True(!news.Contains(11f) || news.IndexOf(11f) < news.Count - 1, "no stale value reported last");
+			T.Eq(f.Value, 111f, "value");
+		});
+
+		Run("ValueChanged: unsubscribing makes Value lazy again", () =>
+		{
+			var f = new ModifiedFloat(10);
+			int n = 0;
+			EventHandler<ValueChangedEventArgs<float>> h = (s, e) => n++;
+			f.ValueChanged += h; f.Add(1); T.Eq(n, 1, "subscribed");
+			f.ValueChanged -= h; f.Add(1); T.Eq(n, 1, "unsubscribed"); T.True(f.IsDirty, "lazy again");
+			f.ValueChanged += h; T.Eq(n, 1, "subscribing doesn't report"); f.Add(1); T.Eq(n, 2, "reports from the value at subscription");
+		});
+
 		Run("attached list stays in sync through attach/detach/DetachFromAll/Dispose/groups", () =>
 		{
 			var a = new ModifiedFloat(1); var b = new ModifiedFloat(2); var c = new ModifiedFloat(3);

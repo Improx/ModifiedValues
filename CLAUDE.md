@@ -12,6 +12,7 @@ ModifiedValues is a C# library for Unity (buff/stat/modifier system), distribute
 - `Images/` holds README screenshots only.
 - Root `.csproj`/`.sln` files are Unity-generated; don't edit them.
 - Keep `.meta` files in sync when adding/moving/deleting assets (Unity generates them; never hand-delete one without its asset).
+- Don't use `perl -i` here: this machine's Git Bash perl leaves `<file>.bak` copies, which Unity then imports (with `.bak.meta`) into the package. Use the Edit tool, or `sed -i`. Source files use CRLF; `awk` output drops the CRs.
 
 ## Building and testing
 

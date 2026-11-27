@@ -292,6 +292,24 @@ public class HealthBar : MonoBehaviour
 }
 ```
 
+### ValueChanged event
+
+`BecameDirty` only tells you that the value *might* have changed. If you want to know when it actually changed, and what from and to, subscribe to `ValueChanged` instead:
+
+```C#
+character.MaxHealth.ValueChanged += (sender, e) =>
+{
+    Debug.Log($"Max health changed from {e.OldValue} to {e.NewValue}");
+    UpdateText(e.NewValue);
+};
+```
+
+`ValueChanged` is opt-in. While nobody is subscribed, nothing changes: the value is still only calculated when you read it. While at least one handler is subscribed, the ModifiedValue recalculates right away whenever it becomes dirty (modifiers attached, detached or changed, `BaseValue` set, a dependency becoming dirty, `SetDirty()`), and raises `ValueChanged` only if the result is different from the last reported value. Some things to know:
+* A change nobody is notified about, like the source of a `BaseValueGetter` changing without `SetDirty()` or a dependency, is reported the next time `Value` is read.
+* Each change is reported separately. For example, attaching a ModifierGroup with three modifiers can raise `ValueChanged` up to three times, the last time with the final value.
+* Values are compared with `EqualityComparer<T>.Default`, so for floats even a tiny difference counts as a change.
+* Handlers may change things (for example set the base value); those changes are reported too, after the handler returns. Handlers that keep changing the value endlessly cause a `CircularDependencyException`.
+
 If a ModifiedValue's base value depends on another ModifiedValue's final value, then whenever the dependency's final value changes, the depending ModifiedValue will not become dirty, even though its value would be recalculated correctly upon inquiry (upon each inquiry of `Value`, the ModifiedValue checks whether the current base value is different from the last time it was inquired, and if it is, then it sets itself dirty and recalculates the final value).
 
 However, imagine a situation where a UI needs to know immediately after a ModifiedValue became dirty, to reflect its potentially updated value. If its value has been updated just because its dependency has changed in value, by default, the depending ModifiedValue's BecameDirty event is not invoked. Without an explicit inquiry of the depending ModifiedValue's `Value`, the UI would not know that the base value (and the final value) has changed.

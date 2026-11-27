@@ -177,7 +177,13 @@ namespace ModifiedValues
 			if (countsAsChange) _changeVersion++;
 			IsDirty = true;
 			BecameDirty?.Invoke(this, EventArgs.Empty);
+			OnBecameDirty();
 		}
+
+		/// <summary>
+		/// Called after this became dirty and BecameDirty was raised.
+		/// </summary>
+		private protected virtual void OnBecameDirty() { }
 
 		/// <summary>
 		/// Add another ModifiefValue as a dependency.
@@ -505,32 +511,115 @@ namespace ModifiedValues
 		{
 			get
 			{
-				if (_valueReadDepth >= MaxValueReentrancy)
+				T value = GetValueCore();
+				if (_valueChanged != null && _valueReadDepth == 0)
 				{
-					throw new CircularDependencyException($"Circular dependency: calculating the Value of this {GetType().Name} recursively reads its own Value (e.g. its BaseValueGetter or a Modifier operation reads it, directly or through other values).");
+					//Only the outermost read reports, once the calculation is complete.
+					NotifyValueChangedIfNeeded();
+					value = _value;
 				}
-				_valueReadDepth++;
-				try
+				return value;
+			}
+		}
+
+		private EventHandler<ValueChangedEventArgs<T>> _valueChanged;
+		private T _lastReportedValue;
+		private bool _notifyingValueChanged = false;
+
+		/// <summary>
+		/// Raised when Value changes, with the old and new value. Opt-in: while nobody is
+		/// subscribed, Value stays lazy and nothing extra happens. While subscribed, this
+		/// ModifiedValue recalculates right away whenever it becomes dirty (attach/detach,
+		/// Modifier changes, BaseValue changes, dependencies becoming dirty, SetDirty), and
+		/// raises this if the result differs (EqualityComparer&lt;T&gt;.Default) from the last reported value.
+		/// Changes nobody is notified about (e.g. a BaseValueGetter's external source changing
+		/// without SetDirty) are reported the next time Value is read.
+		/// Each change is reported separately, e.g. attaching a ModifierGroup of 3 modifiers can
+		/// raise this up to 3 times. Handlers may change things; the resulting changes are reported too.
+		/// </summary>
+		public event EventHandler<ValueChangedEventArgs<T>> ValueChanged
+		{
+			add
+			{
+				if (_valueChanged == null)
 				{
-					T baseValue = BaseValue;
-					if (!EqualityComparer<T>.Default.Equals(baseValue, _prevBaseValue))
+					//Start tracking from the current value.
+					_lastReportedValue = GetValueCore();
+				}
+				_valueChanged += value;
+			}
+			remove
+			{
+				_valueChanged -= value;
+			}
+		}
+
+		private protected override void OnBecameDirty()
+		{
+			//Recalculate eagerly only for subscribers, and not in the middle of our own
+			//calculation (the outermost Value read reports when it's done).
+			if (_valueChanged != null && _valueReadDepth == 0)
+			{
+				NotifyValueChangedIfNeeded();
+			}
+		}
+
+		private void NotifyValueChangedIfNeeded()
+		{
+			//Changes made by handlers are reported by the loop below, not by nested calls.
+			if (_notifyingValueChanged) return;
+			_notifyingValueChanged = true;
+			try
+			{
+				for (int i = 0; i < MaxValueReentrancy; i++)
+				{
+					T value = GetValueCore();
+					//Something may have changed during the calculation (e.g. an operation
+					//attaching a Modifier), leaving it dirty: settle before reporting.
+					for (int settle = 0; IsDirty && !UpdateEveryTime && settle < MaxValueReentrancy; settle++)
 					{
-						//Base value has changed since last time we checked for Value
-						//This is useful if using a BaseValueGetter function that
-						//has an external dependency.
-						_prevBaseValue = baseValue;
-						SetDirty();
+						value = GetValueCore();
 					}
-					if (IsDirty || UpdateEveryTime)
-					{
-						UpdateValue(baseValue);
-					}
-					return _value;
+					if (_valueChanged == null || EqualityComparer<T>.Default.Equals(value, _lastReportedValue)) return;
+					T oldValue = _lastReportedValue;
+					_lastReportedValue = value;
+					_valueChanged.Invoke(this, new ValueChangedEventArgs<T>(oldValue, value));
 				}
-				finally
+				throw new CircularDependencyException($"ValueChanged handlers of this {GetType().Name} keep changing its Value.");
+			}
+			finally
+			{
+				_notifyingValueChanged = false;
+			}
+		}
+
+		private T GetValueCore()
+		{
+			if (_valueReadDepth >= MaxValueReentrancy)
+			{
+				throw new CircularDependencyException($"Circular dependency: calculating the Value of this {GetType().Name} recursively reads its own Value (e.g. its BaseValueGetter or a Modifier operation reads it, directly or through other values).");
+			}
+			_valueReadDepth++;
+			try
+			{
+				T baseValue = BaseValue;
+				if (!EqualityComparer<T>.Default.Equals(baseValue, _prevBaseValue))
 				{
-					_valueReadDepth--;
+					//Base value has changed since last time we checked for Value
+					//This is useful if using a BaseValueGetter function that
+					//has an external dependency.
+					_prevBaseValue = baseValue;
+					SetDirty();
 				}
+				if (IsDirty || UpdateEveryTime)
+				{
+					UpdateValue(baseValue);
+				}
+				return _value;
+			}
+			finally
+			{
+				_valueReadDepth--;
 			}
 		}
 		public T DirtyValue => _value;
