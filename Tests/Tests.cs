@@ -897,10 +897,52 @@ static class Tests
 			mul.Active = true; T.Eq(f.Value, 25f, "active again");
 		});
 
-		//Known: UpdateValue clears IsDirty after calculating, so a change made during the
-		//calculation is lost until something else makes the value dirty. Clearing it before
-		//calculating breaks self-read detection and over-dirties on lazy dependency changes.
-		Known("attaching a modifier from inside an operation doesn't break the calculation", () =>
+		Run("a dependency changed by an operation after it was read keeps the value dirty", () =>
+		{
+			var x = new ModifiedFloat(1);
+			var f = new ModifiedFloat(0);
+			f.AddDynamic(x); //order 3000
+			bool once = false;
+			f.ModifyFromLatest(l => { if (!once) { once = true; x.BaseValue = 5; } return l; }, order: 5000);
+			T.Eq(f.Value, 1f, "first read used x before the change");
+			T.True(f.IsDirty, "still dirty");
+			T.Eq(f.Value, 5f, "next read sees the change");
+			T.True(!f.IsDirty, "clean now");
+		});
+
+		Run("lazily detected dependency changes during a read don't leave the value dirty", () =>
+		{
+			float source = 1;
+			var x = new ModifiedFloat(() => source);
+			var y = new ModifiedFloat(() => x.Value * 10, x);
+			var f = new ModifiedFloat(0);
+			f.AddDynamic(y);
+			T.Eq(f.Value, 10f, "initial");
+			source = 2; //nobody notified: x notices lazily when read
+			T.True(!f.IsDirty, "not notified yet");
+			T.Eq(f.Value, 10f, "f doesn't know yet (documented: use AddDependency/notify)");
+			x.SetDirty();
+			T.Eq(f.Value, 20f, "after notify");
+			T.True(!f.IsDirty, "clean after transitive read");
+			source = 3;
+			T.Eq(y.Value, 30f, "reading y directly notices lazily");
+			T.True(f.IsDirty, "f notified through y");
+			T.Eq(f.Value, 30f, "f updated");
+			T.True(!f.IsDirty, "clean");
+		});
+
+		Run("an exception in an operation leaves the value dirty, then recovers", () =>
+		{
+			var f = new ModifiedFloat(10);
+			bool fail = true;
+			f.ModifyFromLatest(l => fail ? throw new InvalidOperationException() : l + 1);
+			T.Throws<InvalidOperationException>(() => _ = f.Value, "throws");
+			T.True(f.IsDirty, "still dirty");
+			fail = false;
+			T.Eq(f.Value, 11f, "recovers without SetDirty");
+		});
+
+		Run("attaching a modifier from inside an operation doesn't break the calculation", () =>
 		{
 			var f = new ModifiedFloat(10);
 			bool once = false;

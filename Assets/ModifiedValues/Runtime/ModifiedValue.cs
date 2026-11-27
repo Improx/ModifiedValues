@@ -109,8 +109,40 @@ namespace ModifiedValues
 		/// </summary>
 		public IReadOnlyList<ModifiedValue> Dependencies => _dependencyRefCounts.Keys.ToList().AsReadOnly();
 
+		/// <summary>
+		/// Incremented by every change that can affect Value. A calculation compares it
+		/// before and after, so a change made during the calculation (e.g. an operation
+		/// attaching a Modifier) keeps this dirty instead of being lost.
+		/// </summary>
+		private long _changeVersion = 0;
+
+		/// <summary>
+		/// How deep reads of Value are currently nested on this object (> 0 while Value is
+		/// being read, including calculating).
+		/// </summary>
+		private protected int _valueReadDepth = 0;
+
+		/// <summary>
+		/// Starts a calculation; pass the result to EndCalculation.
+		/// </summary>
+		private protected long BeginCalculation() => _changeVersion;
+
+		/// <summary>
+		/// Ends a calculation successfully: stays dirty only if something changed during it.
+		/// </summary>
+		private protected void EndCalculation(long versionAtStart)
+		{
+			IsDirty = _changeVersion != versionAtStart;
+		}
+
 		public void SetDirty()
 		{
+			MarkDirty(true);
+		}
+
+		private void MarkDirty(bool countsAsChange)
+		{
+			if (countsAsChange) _changeVersion++;
 			IsDirty = true;
 			BecameDirty?.Invoke(this, EventArgs.Empty);
 		}
@@ -245,7 +277,13 @@ namespace ModifiedValues
 
 		private void DependencyBecameDirtyEventHandler(object sender, EventArgs e)
 		{
-			SetDirty();
+			//If the dependency became dirty while its Value is being read, it noticed a change
+			//lazily (e.g. its base value getter changed) and is about to return the fresh value
+			//to whoever reads it, which may be our own ongoing calculation. Still propagate,
+			//but don't count it as a change made during our calculation, or we'd stay dirty
+			//after already having used the fresh value.
+			bool dependencyIsBeingRead = sender is ModifiedValue dependency && dependency._valueReadDepth > 0;
+			MarkDirty(!dependencyIsBeingRead);
 		}
 
 		private void ModifierChangedEventHandler(object sender, EventArgs e)
@@ -418,17 +456,16 @@ namespace ModifiedValues
 		/// recursion and a CircularDependencyException is thrown.
 		/// </summary>
 		private const int MaxValueReentrancy = 32;
-		private int _valueReentrancy = 0;
 
 		public T Value
 		{
 			get
 			{
-				if (_valueReentrancy >= MaxValueReentrancy)
+				if (_valueReadDepth >= MaxValueReentrancy)
 				{
 					throw new CircularDependencyException($"Circular dependency: calculating the Value of this {GetType().Name} recursively reads its own Value (e.g. its BaseValueGetter or a Modifier operation reads it, directly or through other values).");
 				}
-				_valueReentrancy++;
+				_valueReadDepth++;
 				try
 				{
 					T baseValue = BaseValue;
@@ -448,7 +485,7 @@ namespace ModifiedValues
 				}
 				finally
 				{
-					_valueReentrancy--;
+					_valueReadDepth--;
 				}
 			}
 		}
@@ -576,8 +613,12 @@ namespace ModifiedValues
 
 		private void UpdateValue(T baseValue)
 		{
+			//IsDirty stays true during the calculation, so a nested read of Value (e.g. an
+			//operation reading its own Value) recalculates and hits the reentrancy limit
+			//instead of silently getting a stale value. If it throws, IsDirty stays true.
+			long version = BeginCalculation();
 			_value = CalculateValue(SortedActiveModifiers, baseValue);
-			IsDirty = false;
+			EndCalculation(version);
 		}
 
 		/// <summary>
