@@ -1451,5 +1451,25 @@ static class Tests
 			T.Throws<CircularDependencyException>(() => a.AddDependency(d), "cycle still detected after reuse");
 			T.True(d.DependsOn(b) && !b.DependsOn(c), "still correct after the throw");
 		});
+
+		Run("ModifierGroup Active/InactiveModifiers are cached snapshots that follow changes", () =>
+		{
+			var m1 = ModifiedFloat.TemplateAdd(1); var m2 = ModifiedFloat.TemplateAdd(2); var m3 = ModifiedFloat.TemplateAdd(3);
+			var g = new ModifierGroup(); g += m1; g += m2; g += m3;
+			var active = g.ActiveModifiers;
+			T.True(active.SequenceEqual(new Modifier[] { m1, m2, m3 }) && g.InactiveModifiers.Count == 0, "all active");
+			T.True(ReferenceEquals(active, g.ActiveModifiers), "same object while nothing changes");
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++) { _ = g.ActiveModifiers; _ = g.InactiveModifiers; }
+			T.Eq(GC.GetAllocatedBytesForCurrentThread() - before, 0L, "no allocations while unchanged");
+			m2.Active = false;
+			T.True(g.ActiveModifiers.SequenceEqual(new Modifier[] { m1, m3 }), "follows Active change");
+			T.True(g.InactiveModifiers.SequenceEqual(new Modifier[] { m2 }), "inactive follows too");
+			T.True(active.SequenceEqual(new Modifier[] { m1, m2, m3 }), "old snapshot unchanged");
+			g.Remove(m1); g.Add(m1);
+			T.True(g.ActiveModifiers.SequenceEqual(new Modifier[] { m3, m1 }), "follows remove/add order");
+			g.Clear();
+			T.True(g.ActiveModifiers.Count == 0 && g.InactiveModifiers.Count == 0, "empty after Clear");
+		});
 	}
 }

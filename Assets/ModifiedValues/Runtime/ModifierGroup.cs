@@ -27,9 +27,78 @@ namespace ModifiedValues
 		/// change later, and the same object is returned until the group changes.
 		/// </summary>
 		public IReadOnlyList<Modifier> Modifiers => _modifiersSnapshot ??= Array.AsReadOnly(_modifiers.ToArray());
-		//A group doesn't listen to its Modifiers' changes, so these are built on every access.
-		public IReadOnlyList<Modifier> ActiveModifiers => _modifiers.Where(m => m.Active).ToList().AsReadOnly();
-		public IReadOnlyList<Modifier> InactiveModifiers => _modifiers.Where(m => !m.Active).ToList().AsReadOnly();
+		/// <summary>
+		/// Contained Modifiers that are Active, in the order they were added. A cached read-only
+		/// snapshot like <see cref="Modifiers"/>: the same object is returned until the group or a
+		/// contained Modifier's Active changes.
+		/// </summary>
+		public IReadOnlyList<Modifier> ActiveModifiers
+		{
+			get { RefreshActiveSnapshots(); return _activeSnapshot; }
+		}
+
+		/// <summary>
+		/// Contained Modifiers that are not Active, in the order they were added. A cached read-only
+		/// snapshot like <see cref="ActiveModifiers"/>.
+		/// </summary>
+		public IReadOnlyList<Modifier> InactiveModifiers
+		{
+			get { RefreshActiveSnapshots(); return _inactiveSnapshot; }
+		}
+
+		private ReadOnlyCollectionWithArray _activeSnapshot = null;
+		private ReadOnlyCollectionWithArray _inactiveSnapshot = null;
+
+		/// <summary>
+		/// A read-only snapshot that keeps its backing array, for checking without allocating.
+		/// </summary>
+		private sealed class ReadOnlyCollectionWithArray : System.Collections.ObjectModel.ReadOnlyCollection<Modifier>
+		{
+			public readonly Modifier[] Array;
+			public ReadOnlyCollectionWithArray(Modifier[] array) : base(array) { Array = array; }
+		}
+
+		/// <summary>
+		/// A group doesn't subscribe to its Modifiers' events (that would let a Modifier keep a
+		/// dropped group alive), so instead the cached snapshots are checked against the current
+		/// Active flags: one pass without allocating, and rebuilt only if something differs.
+		/// </summary>
+		private void RefreshActiveSnapshots()
+		{
+			if (_activeSnapshot != null && SnapshotsMatch()) return;
+			int activeCount = 0;
+			foreach (Modifier mod in _modifiers) if (mod.Active) activeCount++;
+			var active = new Modifier[activeCount];
+			var inactive = new Modifier[_modifiers.Count - activeCount];
+			int a = 0, i = 0;
+			foreach (Modifier mod in _modifiers)
+			{
+				if (mod.Active) active[a++] = mod;
+				else inactive[i++] = mod;
+			}
+			_activeSnapshot = new ReadOnlyCollectionWithArray(active);
+			_inactiveSnapshot = new ReadOnlyCollectionWithArray(inactive);
+		}
+
+		private bool SnapshotsMatch()
+		{
+			Modifier[] active = _activeSnapshot.Array;
+			Modifier[] inactive = _inactiveSnapshot.Array;
+			if (active.Length + inactive.Length != _modifiers.Count) return false;
+			int a = 0, i = 0;
+			foreach (Modifier mod in _modifiers)
+			{
+				if (mod.Active)
+				{
+					if (a >= active.Length || !ReferenceEquals(active[a++], mod)) return false;
+				}
+				else
+				{
+					if (i >= inactive.Length || !ReferenceEquals(inactive[i++], mod)) return false;
+				}
+			}
+			return true;
+		}
 		public bool IsEmpty => _modifiers.Count == 0;
 
 		/// <summary>
