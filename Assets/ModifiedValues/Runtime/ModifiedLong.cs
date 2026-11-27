@@ -31,7 +31,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateAdd(long amount, int priority = 0, int layer = 0, int order = DefaultOrders.Add)
 		{
-			return Modifier<long>.NewFromLatest((latestValue) => latestValue + amount, priority, layer, order);
+			return Modifier<long>.New((_, _, latestValue) => latestValue + amount, priority, layer, order);
 		}
 
 		public Modifier<long> Add(long amount, int priority = 0, int layer = 0, int order = DefaultOrders.Add)
@@ -43,7 +43,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateAddDynamic(ModifiedValue<long> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Add)
 		{
-			var mod = Modifier<long>.NewFromLatest((latestValue) => latestValue + amountDynamic, priority, layer, order);
+			var mod = Modifier<long>.New((_, _, latestValue) => latestValue + amountDynamic, priority, layer, order);
 			mod.AddDependency(amountDynamic);
 			return mod;
 		}
@@ -57,7 +57,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateAddMultiple(long amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction)
 		{
-			return Modifier<long>.NewFromLayerStartAndLatest((layerStartValue, latestValue) => latestValue + amount * layerStartValue, priority, layer, order);
+			return Modifier<long>.New((_, layerStartValue, latestValue) => latestValue + amount * layerStartValue, priority, layer, order);
 		}
 
 		/// <summary>
@@ -77,7 +77,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateAddMultipleDynamic(ModifiedValue<long> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction)
 		{
-			var mod = Modifier<long>.NewFromLayerStartAndLatest((layerStartValue, latestValue) => latestValue + amountDynamic * layerStartValue, priority, layer, order);
+			var mod = Modifier<long>.New((_, layerStartValue, latestValue) => latestValue + amountDynamic * layerStartValue, priority, layer, order);
 			mod.AddDependency(amountDynamic);
 			return mod;
 		}
@@ -99,7 +99,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateAddMultipleBase(long amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction)
 		{
-			return Modifier<long>.NewFromBaseAndLatest((baseValue, latestValue) => latestValue + amount * baseValue, priority, layer, order);
+			return Modifier<long>.New((baseValue, _, latestValue) => latestValue + amount * baseValue, priority, layer, order);
 		}
 
 		/// <summary>
@@ -119,7 +119,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateAddMultipleBaseDynamic(ModifiedValue<long> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction)
 		{
-			var mod = Modifier<long>.NewFromBaseAndLatest((baseValue, latestValue) => latestValue + amountDynamic * baseValue, priority, layer, order);
+			var mod = Modifier<long>.New((baseValue, _, latestValue) => latestValue + amountDynamic * baseValue, priority, layer, order);
 			mod.AddDependency(amountDynamic);
 			return mod;
 		}
@@ -141,7 +141,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateMul(long amount, int priority = 0, int layer = 0, int order = DefaultOrders.Mul)
 		{
-			return Modifier<long>.NewFromLatest((latestValue) => latestValue * amount, priority, layer, order);
+			return Modifier<long>.New((_, _, latestValue) => latestValue * amount, priority, layer, order);
 		}
 
 		public Modifier<long> Mul(long amount, int priority = 0, int layer = 0, int order = DefaultOrders.Mul)
@@ -153,7 +153,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateMulDynamic(ModifiedValue<long> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Mul)
 		{
-			var mod = Modifier<long>.NewFromLatest((latestValue) => latestValue * amountDynamic, priority, layer, order);
+			var mod = Modifier<long>.New((_, _, latestValue) => latestValue * amountDynamic, priority, layer, order);
 			mod.AddDependency(amountDynamic);
 			return mod;
 		}
@@ -179,7 +179,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateMulFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
 		{
-			return Modifier<long>.NewFromLatest((latestValue) => RoundToLong(latestValue * (double)amount, rounding), priority, layer, order);
+			return Modifier<long>.New((_, _, latestValue) => RoundToLong(latestValue * (double)amount, rounding), priority, layer, order);
 		}
 
 		/// <summary>
@@ -195,7 +195,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateMulFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Mul, RoundingMode rounding = RoundingMode.Round)
 		{
-			var mod = Modifier<long>.NewFromLatest((latestValue) => RoundToLong(latestValue * (double)amountDynamic.Value, rounding), priority, layer, order);
+			var mod = Modifier<long>.New((_, _, latestValue) => RoundToLong(latestValue * (double)amountDynamic.Value, rounding), priority, layer, order);
 			mod.AddDependency(amountDynamic);
 			return mod;
 		}
@@ -213,7 +213,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateAddMultipleFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
 		{
-			return Modifier<long>.NewFromLayerStartAndLatest((layerStartValue, latestValue) => RoundToLong(latestValue + (double)amount * layerStartValue, rounding), priority, layer, order);
+			return Modifier<long>.New((_, layerStartValue, latestValue) => RoundToLong(latestValue + (double)amount * layerStartValue, rounding), priority, layer, order);
 		}
 
 		/// <summary>
@@ -229,7 +229,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateAddMultipleFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
 		{
-			var mod = Modifier<long>.NewFromLayerStartAndLatest((layerStartValue, latestValue) => RoundToLong(latestValue + (double)amountDynamic.Value * layerStartValue, rounding), priority, layer, order);
+			var mod = Modifier<long>.New((_, layerStartValue, latestValue) => RoundToLong(latestValue + (double)amountDynamic.Value * layerStartValue, rounding), priority, layer, order);
 			mod.AddDependency(amountDynamic);
 			return mod;
 		}
@@ -247,7 +247,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateAddMultipleBaseFloat(float amount, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
 		{
-			return Modifier<long>.NewFromBaseAndLatest((baseValue, latestValue) => RoundToLong(latestValue + (double)amount * baseValue, rounding), priority, layer, order);
+			return Modifier<long>.New((baseValue, _, latestValue) => RoundToLong(latestValue + (double)amount * baseValue, rounding), priority, layer, order);
 		}
 
 		/// <summary>
@@ -263,7 +263,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateAddMultipleBaseFloatDynamic(ModifiedValue<float> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction, RoundingMode rounding = RoundingMode.Round)
 		{
-			var mod = Modifier<long>.NewFromBaseAndLatest((baseValue, latestValue) => RoundToLong(latestValue + (double)amountDynamic.Value * baseValue, rounding), priority, layer, order);
+			var mod = Modifier<long>.New((baseValue, _, latestValue) => RoundToLong(latestValue + (double)amountDynamic.Value * baseValue, rounding), priority, layer, order);
 			mod.AddDependency(amountDynamic);
 			return mod;
 		}
@@ -281,7 +281,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateMinCap(long amount, int priority = 0, int layer = 0, int order = DefaultOrders.Cap)
 		{
-			return Modifier<long>.NewFromLatest((latestValue) => Math.Max(latestValue, amount), priority, layer, order);
+			return Modifier<long>.New((_, _, latestValue) => Math.Max(latestValue, amount), priority, layer, order);
 		}
 
 		public Modifier<long> MinCap(long amount, int priority = 0, int layer = 0, int order = DefaultOrders.Cap)
@@ -300,7 +300,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateMinCapDynamic(ModifiedValue<long> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Cap)
 		{
-			var mod = Modifier<long>.NewFromLatest((latestValue) => Math.Max(latestValue, amountDynamic), priority, layer, order);
+			var mod = Modifier<long>.New((_, _, latestValue) => Math.Max(latestValue, amountDynamic), priority, layer, order);
 			mod.AddDependency(amountDynamic);
 			return mod;
 		}
@@ -321,7 +321,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateMaxCap(long amount, int priority = 0, int layer = 0, int order = DefaultOrders.Cap)
 		{
-			return Modifier<long>.NewFromLatest((latestValue) => Math.Min(latestValue, amount), priority, layer, order);
+			return Modifier<long>.New((_, _, latestValue) => Math.Min(latestValue, amount), priority, layer, order);
 		}
 
 		public Modifier<long> MaxCap(long amount, int priority = 0, int layer = 0, int order = DefaultOrders.Cap)
@@ -340,7 +340,7 @@ namespace ModifiedValues
 
 		public static Modifier<long> TemplateMaxCapDynamic(ModifiedValue<long> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Cap)
 		{
-			var mod = Modifier<long>.NewFromLatest((latestValue) => Math.Min(latestValue, amountDynamic), priority, layer, order);
+			var mod = Modifier<long>.New((_, _, latestValue) => Math.Min(latestValue, amountDynamic), priority, layer, order);
 			mod.AddDependency(amountDynamic);
 			return mod;
 		}

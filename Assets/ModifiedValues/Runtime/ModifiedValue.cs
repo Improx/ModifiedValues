@@ -940,7 +940,7 @@ namespace ModifiedValues
 
 		public static Modifier<T> TemplateSet(T other, int priority = 0, int layer = 0, int order = DefaultOrders.Set)
 		{
-			return Modifier<T>.NewFromIgnored(() => other, priority, layer, order);
+			return Modifier<T>.New((_, _, _) => other, priority, layer, order);
 		}
 
 		public Modifier<T> Set(T other, int priority = 0, int layer = 0, int order = DefaultOrders.Set)
@@ -951,7 +951,7 @@ namespace ModifiedValues
 		}
 		public static Modifier<T> TemplateSetDynamic(ModifiedValue<T> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Set)
 		{
-			var mod = Modifier<T>.NewFromIgnored(() => amountDynamic, priority, layer, order);
+			var mod = Modifier<T>.New((_, _, _) => amountDynamic, priority, layer, order);
 			mod.AddDependency(amountDynamic);
 			return mod;
 		}
