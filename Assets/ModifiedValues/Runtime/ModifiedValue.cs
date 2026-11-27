@@ -296,10 +296,13 @@ namespace ModifiedValues
 		[SerializeField] private T _savedBaseValue;
 
 		/// <summary>
-		/// The custom property drawer uses this variable, so ignore compiler warning about this not being used.
+		/// The custom property drawer reads this via serialization (FindPropertyRelative),
+		/// which the compiler can't see, hence the suppressed CS0414 warning.
 		/// </summary>
 		/// <returns></returns>
+#pragma warning disable CS0414
 		[SerializeField][HideInInspector] private bool _usingSavedBaseValue = true;
+#pragma warning restore CS0414
 		private Func<T> _baseValueGetter = () => default;
 		public Func<T> BaseValueGetter
 		{
