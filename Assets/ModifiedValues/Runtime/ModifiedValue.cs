@@ -219,20 +219,37 @@ namespace ModifiedValues
 		public bool DependsOn(ModifiedValue other)
 		{
 			if (other == null) return false;
-			var visited = new HashSet<ModifiedValue>();
-			var stack = new Stack<ModifiedValue>();
-			stack.Push(this);
-			while (stack.Count > 0)
+			//Fast path, common when attaching *Dynamic modifiers: nothing to walk.
+			if (_dependencyRefCounts.Count == 0) return false;
+			//Reused buffers instead of allocating on every check (called on every attach of a
+			//modifier with dependencies and every AddDependency). The walk runs no user code,
+			//so it can't re-enter; per thread, so values on different threads don't share them.
+			HashSet<ModifiedValue> visited = _dependsOnVisited ??= new HashSet<ModifiedValue>();
+			Stack<ModifiedValue> stack = _dependsOnStack ??= new Stack<ModifiedValue>();
+			try
 			{
-				ModifiedValue current = stack.Pop();
-				foreach (ModifiedValue dependency in current._dependencyRefCounts.Keys)
+				stack.Push(this);
+				while (stack.Count > 0)
 				{
-					if (dependency == other) return true;
-					if (visited.Add(dependency)) stack.Push(dependency);
+					ModifiedValue current = stack.Pop();
+					foreach (ModifiedValue dependency in current._dependencyRefCounts.Keys)
+					{
+						if (dependency == other) return true;
+						if (visited.Add(dependency)) stack.Push(dependency);
+					}
 				}
+				return false;
 			}
-			return false;
+			finally
+			{
+				//Don't keep references to ModifiedValues alive.
+				visited.Clear();
+				stack.Clear();
+			}
 		}
+
+		[ThreadStatic] private static HashSet<ModifiedValue> _dependsOnVisited;
+		[ThreadStatic] private static Stack<ModifiedValue> _dependsOnStack;
 
 		/// <summary>
 		/// Throws CircularDependencyException if making this depend on <paramref name="dependency"/>
@@ -241,9 +258,11 @@ namespace ModifiedValues
 		/// <param name="dependency"></param>
 		internal void ThrowIfModifierCreatesCycle(Modifier mod)
 		{
-			foreach (ModifiedValue dependency in mod.Dependencies)
+			//Indexed loops over Dependencies: foreach through IReadOnlyList allocates an enumerator.
+			IReadOnlyList<ModifiedValue> dependencies = mod.Dependencies;
+			for (int i = 0; i < dependencies.Count; i++)
 			{
-				ThrowIfCreatesCycle(dependency);
+				ThrowIfCreatesCycle(dependencies[i]);
 			}
 		}
 
@@ -377,9 +396,10 @@ namespace ModifiedValues
 			_modifiers.Add(mod, _nextAttachSequence++);
 			InvalidateModifierCaches(true);
 			mod.AddAttachedTo(this);
-			foreach (ModifiedValue dependency in mod.Dependencies)
+			IReadOnlyList<ModifiedValue> dependencies = mod.Dependencies;
+			for (int i = 0; i < dependencies.Count; i++)
 			{
-				AcquireDependency(dependency);
+				AcquireDependency(dependencies[i]);
 			}
 			SetDirty();
 			return true;
@@ -397,9 +417,10 @@ namespace ModifiedValues
 			{
 				InvalidateModifierCaches(true);
 				mod.RemoveAttachedTo(this);
-				foreach (ModifiedValue dependency in mod.Dependencies)
+				IReadOnlyList<ModifiedValue> dependencies = mod.Dependencies;
+				for (int i = 0; i < dependencies.Count; i++)
 				{
-					ReleaseDependency(dependency);
+					ReleaseDependency(dependencies[i]);
 				}
 				SetDirty();
 			}

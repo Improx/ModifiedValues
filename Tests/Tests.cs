@@ -1438,5 +1438,18 @@ static class Tests
 			T.Eq(f.Value, 4f, "BaseValue setter");
 			T.Eq(f.BaseValueGetter(), 4f, "BaseValueGetter reflects new saved value");
 		});
+
+		Run("DependsOn doesn't allocate and stays correct across reuses of its buffers", () =>
+		{
+			var a = new ModifiedFloat(1); var b = new ModifiedFloat(2); var c = new ModifiedFloat(3); var d = new ModifiedFloat(4);
+			c.AddDependency(b); b.AddDependency(a); d.AddDynamic(c);
+			T.True(d.DependsOn(a), "transitive");
+			T.True(!a.DependsOn(d), "not reverse");
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++) { _ = d.DependsOn(a); _ = a.DependsOn(d); }
+			T.Eq(GC.GetAllocatedBytesForCurrentThread() - before, 0L, "no allocations");
+			T.Throws<CircularDependencyException>(() => a.AddDependency(d), "cycle still detected after reuse");
+			T.True(d.DependsOn(b) && !b.DependsOn(c), "still correct after the throw");
+		});
 	}
 }
