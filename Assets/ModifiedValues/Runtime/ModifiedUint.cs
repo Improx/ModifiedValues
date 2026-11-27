@@ -28,14 +28,15 @@ namespace ModifiedValues
 
 		public static Modifier<uint> TemplateAddDynamic(ModifiedValue<uint> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Add)
 		{
-			return Modifier<uint>.NewFromLatest((latestValue) => latestValue + amountDynamic, priority, layer, order);
+			var mod = Modifier<uint>.NewFromLatest((latestValue) => latestValue + amountDynamic, priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
 		}
 
 		public Modifier<uint> AddDynamic(ModifiedValue<uint> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Add)
 		{
 			var mod = TemplateAddDynamic(amountDynamic, priority, layer, order);
 			Attach(mod);
-			AddDependency(amountDynamic);
 			return mod;
 		}
 
@@ -61,7 +62,9 @@ namespace ModifiedValues
 
 		public static Modifier<uint> TemplateAddMultipleDynamic(ModifiedValue<uint> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction)
 		{
-			return Modifier<uint>.NewFromLayerStartAndLatest((layerStartValue, latestValue) => latestValue + amountDynamic * layerStartValue, priority, layer, order);
+			var mod = Modifier<uint>.NewFromLayerStartAndLatest((layerStartValue, latestValue) => latestValue + amountDynamic * layerStartValue, priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
 		}
 
 		/// <summary>
@@ -76,7 +79,6 @@ namespace ModifiedValues
 		{
 			var mod = TemplateAddMultipleDynamic(amountDynamic, priority, layer, order);
 			Attach(mod);
-			AddDependency(amountDynamic);
 			return mod;
 		}
 
@@ -102,7 +104,9 @@ namespace ModifiedValues
 
 		public static Modifier<uint> TemplateAddMultipleBaseDynamic(ModifiedValue<uint> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.AddFraction)
 		{
-			return Modifier<uint>.NewFromBaseAndLatest((baseValue, latestValue) => latestValue + amountDynamic * baseValue, priority, layer, order);
+			var mod = Modifier<uint>.NewFromBaseAndLatest((baseValue, latestValue) => latestValue + amountDynamic * baseValue, priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
 		}
 
 		/// <summary>
@@ -117,7 +121,6 @@ namespace ModifiedValues
 		{
 			var mod = TemplateAddMultipleBaseDynamic(amountDynamic, priority, layer, order);
 			Attach(mod);
-			AddDependency(amountDynamic);
 			return mod;
 		}
 
@@ -135,14 +138,15 @@ namespace ModifiedValues
 
 		public static Modifier<uint> TemplateMulDynamic(ModifiedValue<uint> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Mul)
 		{
-			return Modifier<uint>.NewFromLatest((latestValue) => latestValue * amountDynamic, priority, layer, order);
+			var mod = Modifier<uint>.NewFromLatest((latestValue) => latestValue * amountDynamic, priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
 		}
 
 		public Modifier<uint> MulDynamic(ModifiedValue<uint> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Mul)
 		{
 			var mod = TemplateMulDynamic(amountDynamic, priority, layer, order);
 			Attach(mod);
-			AddDependency(amountDynamic);
 			return mod;
 		}
 
@@ -167,14 +171,15 @@ namespace ModifiedValues
 
 		public static Modifier<uint> TemplateMinCapDynamic(ModifiedValue<uint> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Cap)
 		{
-			return Modifier<uint>.NewFromLatest((latestValue) => Math.Max(latestValue, amountDynamic), priority, layer, order);
+			var mod = Modifier<uint>.NewFromLatest((latestValue) => Math.Max(latestValue, amountDynamic), priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
 		}
 
 		public Modifier<uint> MinCapDynamic(ModifiedValue<uint> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Cap)
 		{
 			var mod = TemplateMinCapDynamic(amountDynamic, priority, layer, order);
 			Attach(mod);
-			AddDependency(amountDynamic);
 			return mod;
 		}
 
@@ -182,7 +187,6 @@ namespace ModifiedValues
 		{
 			var mod = TemplateMinCapDynamic(amountDynamic, int.MaxValue, int.MaxValue);
 			Attach(mod);
-			AddDependency(amountDynamic);
 			return mod;
 		}
 
@@ -207,14 +211,15 @@ namespace ModifiedValues
 
 		public static Modifier<uint> TemplateMaxCapDynamic(ModifiedValue<uint> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Cap)
 		{
-			return Modifier<uint>.NewFromLatest((latestValue) => Math.Min(latestValue, amountDynamic), priority, layer, order);
+			var mod = Modifier<uint>.NewFromLatest((latestValue) => Math.Min(latestValue, amountDynamic), priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
 		}
 
 		public Modifier<uint> MaxCapDynamic(ModifiedValue<uint> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Cap)
 		{
 			var mod = TemplateMaxCapDynamic(amountDynamic, priority, layer, order);
 			Attach(mod);
-			AddDependency(amountDynamic);
 			return mod;
 		}
 
@@ -222,7 +227,6 @@ namespace ModifiedValues
 		{
 			var mod = TemplateMaxCapDynamic(amountDynamic, int.MaxValue, int.MaxValue);
 			Attach(mod);
-			AddDependency(amountDynamic);
 			return mod;
 		}
 

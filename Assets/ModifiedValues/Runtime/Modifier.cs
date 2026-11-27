@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ModifiedValues
 {
@@ -49,11 +50,54 @@ namespace ModifiedValues
 			}
 		}
 
+		private readonly HashSet<ModifiedValue> _dependencies = new();
+
+		/// <summary>
+		/// ModifiedValues that this Modifier's operation reads from (e.g. the amount of a *Dynamic modifier).
+		/// Every ModifiedValue this Modifier is attached to depends on these for as long as it stays attached.
+		/// </summary>
+		public IReadOnlyList<ModifiedValue> Dependencies => _dependencies.ToList().AsReadOnly();
+
 		protected Modifier(int priority = 0, int layer = 0, int order = 0)
 		{
 			_priority = priority;
 			_layer = layer;
 			_order = order;
+		}
+
+		/// <summary>
+		/// Declare that this Modifier's operation reads from another ModifiedValue.
+		/// While this Modifier is attached to a ModifiedValue, that ModifiedValue becomes dirty
+		/// whenever the dependency becomes dirty. The dependency is released automatically on detach.
+		/// The built-in *Dynamic modifiers call this for you.
+		/// Returns false if the dependency was already added.
+		/// </summary>
+		/// <param name="dependency"></param>
+		/// <returns></returns>
+		public bool AddDependency(ModifiedValue dependency)
+		{
+			if (dependency == null) throw new ArgumentNullException(nameof(dependency));
+			if (!_dependencies.Add(dependency)) return false;
+			foreach (ModifiedValue modValue in GetAttachedModValues())
+			{
+				modValue.AcquireDependency(dependency);
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// Returns false if the dependency wasn't there.
+		/// </summary>
+		/// <param name="dependency"></param>
+		/// <returns></returns>
+		public bool RemoveDependency(ModifiedValue dependency)
+		{
+			if (!_dependencies.Remove(dependency)) return false;
+			foreach (ModifiedValue modValue in GetAttachedModValues())
+			{
+				modValue.ReleaseDependency(dependency);
+			}
+			return true;
 		}
 
 		public void DetachFrom(ModifiedValue modValue)
@@ -178,6 +222,10 @@ namespace ModifiedValues
 		{
 			Modifier<T> mod = new Modifier<T>(Operation, Priority, Layer, Order);
 			mod.Active = Active;
+			foreach (ModifiedValue dependency in Dependencies)
+			{
+				mod.AddDependency(dependency);
+			}
 			return mod;
 		}
 

@@ -321,6 +321,8 @@ public class Character
 
 Now a UI element can subscribe to `AttackSpeed.BecameDirty` to be able to react whenever AttackSpeed's final value has changed, even if that change was only due to its dependency's (Speed's) final value change.
 
+Unlike the manual `BecameDirty` subscription, a dependency added with `AddDependency` can be undone with `RemoveDependency(Speed)` or `RemoveAllDependencies()`. You only need `AddDependency` for base value getters: modifiers that read another ModifiedValue manage their own dependencies (see the Dynamic Modifiers section below).
+
 You'll need to be careful to not set up circular dependencies.
 
 ## ![][HeaderDecorator] Dynamic Modifiers ![][HeaderDecorator]
@@ -357,7 +359,17 @@ Debug.Log(Speed); //Will print 8
 
 ```
 
-All of the out-of-the-box modifying functions, such as `Add`, `Mul`, etc. have a dynamic version: `AddDynamic`, `MulDynamic`, etc. These methods take as parameter a ModifiedValue instead of a raw value, so it will not cast it into the raw value when creating the operation. Behind the scenes, the Dynamic methods also call `AddDependency(otherModifiedValue)` to ensure that whenever MaxSpeed becomes dirty, Speed would become Dirty as well.
+All of the out-of-the-box modifying functions, such as `Add`, `Mul`, etc. have a dynamic version: `AddDynamic`, `MulDynamic`, etc. These methods take as parameter a ModifiedValue instead of a raw value, so it will not cast it into the raw value when creating the operation. Behind the scenes, a Dynamic modifier declares MaxSpeed as its own dependency (`modifier.Dependencies`), so whenever MaxSpeed becomes dirty, every ModifiedValue the modifier is attached to (here Speed) becomes dirty as well. The dependency lasts exactly as long as the modifier stays attached: detaching it (with `Detach`, `DetachFromAll`, `DetachAll`, a ModifierGroup, etc.) automatically removes the dependency, so Speed stops listening to MaxSpeed. This also works for modifiers created with the `Template...Dynamic` methods and attached later, and for copies made with `Copy()`.
+
+If two attached modifiers depend on the same ModifiedValue, or you also added it with `AddDependency`, the dependency is kept until the last of them is gone. `RemoveDependency` and `RemoveAllDependencies` only remove dependencies you added with `AddDependency`; `Dependencies` lists both kinds.
+
+If you write your own modifier whose operation reads another ModifiedValue, declare it on the modifier so it gets the same behavior:
+
+```C#
+var mod = Speed.ModifyFromLatest(latest => latest + Agility * 0.1f);
+mod.AddDependency(Agility);
+//Speed now becomes dirty whenever Agility does, until mod is detached.
+```
 
 ## ![][HeaderDecorator] Handling Modifiers ![][HeaderDecorator]
 

@@ -27,8 +27,18 @@ namespace ModifiedValues
 
 		public IReadOnlyList<Modifier> ActiveModifiers => _modifiers.Where(m => m.Active).ToList().AsReadOnly();
 		public IReadOnlyList<Modifier> InactiveModifiers => _modifiers.Where(m => !m.Active).ToList().AsReadOnly();
-		private HashSet<ModifiedValue> _dependencies = new();
-		public IReadOnlyList<ModifiedValue> Dependencies => _dependencies.ToList().AsReadOnly();
+		/// <summary>
+		/// Reference count per dependency: one for a manual AddDependency, plus one per
+		/// attached Modifier that declares it. Subscribed to BecameDirty while count > 0.
+		/// </summary>
+		private Dictionary<ModifiedValue, int> _dependencyRefCounts = new();
+		private HashSet<ModifiedValue> _manualDependencies = new();
+
+		/// <summary>
+		/// All current dependencies: the ones added with AddDependency and the ones
+		/// declared by attached Modifiers (e.g. *Dynamic modifiers).
+		/// </summary>
+		public IReadOnlyList<ModifiedValue> Dependencies => _dependencyRefCounts.Keys.ToList().AsReadOnly();
 
 		public void SetDirty()
 		{
@@ -44,40 +54,73 @@ namespace ModifiedValues
 		/// because on every Value inquiry, the base value is compared to the previous one.
 		/// However, sometimes we need to know that the value is changed immediately, for
 		/// example in UI.
-		/// Returns false if dependency was already added in the past.
+		/// Dependencies of attached Modifiers (e.g. *Dynamic modifiers) are tracked
+		/// automatically and don't need to be added here.
+		/// Returns false if dependency was already added with this method.
 		/// </summary>
 		/// <param name="dependency"></param>
 		/// <returns></returns>
 		public bool AddDependency(ModifiedValue dependency)
 		{
-			if (_dependencies.Contains(dependency)) return false;
-			_dependencies.Add(dependency);
-			dependency.BecameDirty += ModifierChangedEventHandler;
+			if (dependency == null) throw new ArgumentNullException(nameof(dependency));
+			if (!_manualDependencies.Add(dependency)) return false;
+			AcquireDependency(dependency);
 			return true;
 		}
 
 		/// <summary>
-		/// Returns false if dependency wasn't there.
+		/// Removes a dependency added with AddDependency.
+		/// Dependencies declared by attached Modifiers stay until those Modifiers are detached.
+		/// Returns false if dependency wasn't added with AddDependency.
 		/// </summary>
 		/// <param name="dependency"></param>
 		/// <returns></returns>
 		public bool RemoveDependency(ModifiedValue dependency)
 		{
-			if (!Dependencies.Contains(dependency)) return false;
-			_dependencies.Remove(dependency);
-			dependency.BecameDirty -= ModifierChangedEventHandler;
+			if (!_manualDependencies.Remove(dependency)) return false;
+			ReleaseDependency(dependency);
 			return true;
 		}
 
 		/// <summary>
+		/// Removes all dependencies added with AddDependency.
+		/// Dependencies declared by attached Modifiers stay until those Modifiers are detached.
 		/// Returns the number of dependencies removed.
 		/// </summary>
 		/// <returns></returns>
 		public int RemoveAllDependencies()
 		{
-			int count = _dependencies.Count;
-			_dependencies.Clear();
+			int count = _manualDependencies.Count;
+			foreach (ModifiedValue dependency in _manualDependencies)
+			{
+				ReleaseDependency(dependency);
+			}
+			_manualDependencies.Clear();
 			return count;
+		}
+
+		internal void AcquireDependency(ModifiedValue dependency)
+		{
+			_dependencyRefCounts.TryGetValue(dependency, out int count);
+			_dependencyRefCounts[dependency] = count + 1;
+			if (count == 0)
+			{
+				dependency.BecameDirty += ModifierChangedEventHandler;
+			}
+		}
+
+		internal void ReleaseDependency(ModifiedValue dependency)
+		{
+			if (!_dependencyRefCounts.TryGetValue(dependency, out int count)) return;
+			if (count <= 1)
+			{
+				_dependencyRefCounts.Remove(dependency);
+				dependency.BecameDirty -= ModifierChangedEventHandler;
+			}
+			else
+			{
+				_dependencyRefCounts[dependency] = count - 1;
+			}
 		}
 
 		private void ModifierChangedEventHandler(object sender, EventArgs e)
@@ -112,6 +155,10 @@ namespace ModifiedValues
 			mod.Changed += ModifierChangedEventHandler;
 			mod.DetachingFromAll += DetachingModifierEventHandler;
 			mod.ProbingAttachedModValues += ProbingAttachedModValuesEventHandler;
+			foreach (ModifiedValue dependency in mod.Dependencies)
+			{
+				AcquireDependency(dependency);
+			}
 			SetDirty();
 			return true;
 		}
@@ -129,6 +176,10 @@ namespace ModifiedValues
 				mod.Changed -= ModifierChangedEventHandler;
 				mod.DetachingFromAll -= DetachingModifierEventHandler;
 				mod.ProbingAttachedModValues -= ProbingAttachedModValuesEventHandler;
+				foreach (ModifiedValue dependency in mod.Dependencies)
+				{
+					ReleaseDependency(dependency);
+				}
 				SetDirty();
 			}
 			return detached;
@@ -495,14 +546,15 @@ namespace ModifiedValues
 		}
 		public static Modifier<T> TemplateSetDynamic(ModifiedValue<T> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Set)
 		{
-			return Modifier<T>.NewFromIgnored(() => amountDynamic, priority, layer, order);
+			var mod = Modifier<T>.NewFromIgnored(() => amountDynamic, priority, layer, order);
+			mod.AddDependency(amountDynamic);
+			return mod;
 		}
 
 		public Modifier<T> SetDynamic(ModifiedValue<T> amountDynamic, int priority = 0, int layer = 0, int order = DefaultOrders.Set)
 		{
 			var mod = TemplateSetDynamic(amountDynamic, priority, layer, order);
 			Attach(mod);
-			AddDependency(amountDynamic);
 			return mod;
 		}
 
