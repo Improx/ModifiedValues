@@ -790,6 +790,127 @@ static class Tests
 			T.Eq(f.Value, 11f, "value");
 		});
 
+		Run("equal Order ties apply in attach order (later Set wins)", () =>
+		{
+			var f = new ModifiedFloat(0);
+			f.Set(1); f.Set(2);
+			T.Eq(f.Value, 2f, "later set wins");
+		});
+
+		Run("tie order stays attach order after detach/attach churn", () =>
+		{
+			var f = new ModifiedFloat(0);
+			var s1 = f.Set(1); f.Set(2); f.Set(3);
+			f.Detach(s1);
+			f.Set(4); //a HashSet would reuse s1's slot and iterate this first
+			T.Eq(f.Value, 4f, "newest set wins");
+			var names = f.Modifiers.Select(m => ((Modifier<float>)m).Operation(0, 0, 0)).ToArray();
+			T.True(names.SequenceEqual(new[] { 2f, 3f, 4f }), "Modifiers in attach order");
+		});
+
+		Run("conflicting MinCap/MaxCap: the one attached last wins", () =>
+		{
+			var a = new ModifiedFloat(7);
+			a.MinCap(10); a.MaxCap(5);
+			T.Eq(a.Value, 5f, "max last");
+			var b = new ModifiedFloat(7);
+			b.MaxCap(5); b.MinCap(10);
+			T.Eq(b.Value, 10f, "min last");
+		});
+
+		Run("re-attaching moves a modifier to the end of ties", () =>
+		{
+			var f = new ModifiedFloat(0);
+			var s1 = f.Set(1); f.Set(2);
+			T.Eq(f.Value, 2f, "before");
+			f.Detach(s1); f.Attach(s1);
+			T.Eq(f.Value, 1f, "re-attached s1 now last");
+		});
+
+		Run("changing Order and back keeps the attach position", () =>
+		{
+			var f = new ModifiedFloat(0);
+			var s1 = f.Set(1); var s2 = f.Set(2);
+			s1.Order = DefaultOrders.Set + 1; T.Eq(f.Value, 1f, "s1 moved after");
+			s1.Order = DefaultOrders.Set; T.Eq(f.Value, 2f, "back to attach order");
+		});
+
+		Run("ModifierGroup attaches in insertion order", () =>
+		{
+			for (int n = 0; n < 5; n++)
+			{
+				var f = new ModifiedFloat(0);
+				var grp = new ModifierGroup();
+				var mods = Enumerable.Range(1, 6).Select(i => ModifiedFloat.TemplateSet(i)).ToList();
+				foreach (var m in mods) grp.Add(m);
+				grp -= mods[n]; grp += mods[n]; //moves mods[n] to the end of the group
+				grp.Attach(f);
+				T.Eq(f.Value, (float)(n + 1), $"last added wins ({n})");
+				T.True(grp.Modifiers.Last() == mods[n], "group order");
+			}
+		});
+
+		Run("Preview: previewed modifiers tie after attached ones", () =>
+		{
+			var f = new ModifiedFloat(0);
+			var s1 = f.Set(1);
+			T.Eq(f.PreviewValue(ModifiedFloat.TemplateSet(5)), 5f, "previewed set last");
+			T.Eq(f.PreviewValue(new Modifier[] { ModifiedFloat.TemplateSet(5), ModifiedFloat.TemplateSet(6) }), 6f, "in given order");
+			T.Eq(f.PreviewValue(s1), 1f, "already attached: no change");
+			T.Eq(f.Value, 1f, "value untouched");
+		});
+
+		Run("base value getter is called once per calculation", () =>
+		{
+			int calls = 0;
+			var f = new ModifiedFloat(() => { calls++; return 10f; });
+			f.Add(1); f.Mul(2); f.AddFractionBase(0.5f); f.Add(3, layer: 1);
+			calls = 0;
+			T.Eq(f.Value, 34f, "value"); //layer 0: (10 + 0.5*10) * 2 + 1 = 31, layer 1: +3
+			T.Eq(calls, 1, "getter calls for a recalculation");
+			calls = 0;
+			T.Eq(f.ValueUpToLayer(0), 31f, "up to layer 0");
+			T.Eq(calls, 1, "getter calls for ValueUpToLayer");
+			calls = 0;
+			f.PreviewValue(ModifiedFloat.TemplateAdd(1));
+			T.Eq(calls, 1, "getter calls for PreviewValue");
+		});
+
+		Run("every modifier sees the same base value, even with a changing getter", () =>
+		{
+			float b = 0;
+			var f = new ModifiedFloat(() => b += 10); //returns a new value on every call
+			f.AddFractionBase(1); f.AddFractionBase(1);
+			float v = f.Value;
+			T.Eq(v, 3 * b, "base + base + base from one read");
+		});
+
+		Run("modifier changes invalidate the cached order", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var add = f.Add(5); var mul = f.Mul(2);
+			T.Eq(f.Value, 25f, "mul then add");
+			add.Order = DefaultOrders.Mul - 1; T.Eq(f.Value, 30f, "order change");
+			add.Layer = 1; add.Order = DefaultOrders.Add; T.Eq(f.Value, 25f, "layer change");
+			mul.Priority = -1; f.Add(0); T.Eq(f.Value, 15f, "priority change drops mul");
+			mul.Priority = 0; mul.Active = false; T.Eq(f.Value, 15f, "inactive");
+			mul.Active = true; T.Eq(f.Value, 25f, "active again");
+		});
+
+		//Known: UpdateValue clears IsDirty after calculating, so a change made during the
+		//calculation is lost until something else makes the value dirty. Clearing it before
+		//calculating breaks self-read detection and over-dirties on lazy dependency changes.
+		Known("attaching a modifier from inside an operation doesn't break the calculation", () =>
+		{
+			var f = new ModifiedFloat(10);
+			bool once = false;
+			f.ModifyFromLatest(l => { if (!once) { once = true; f.Add(100); } return l + 1; });
+			f.Add(1);
+			float first = f.Value;
+			T.True(first == 12f || first == 112f, $"first read sane ({first})");
+			T.Eq(f.Value, 112f, "next read includes new modifier");
+		});
+
 		Run("integer Add/Mul wrap on overflow (documented), *Float variants clamp", () =>
 		{
 			var i = new ModifiedInt(int.MaxValue);

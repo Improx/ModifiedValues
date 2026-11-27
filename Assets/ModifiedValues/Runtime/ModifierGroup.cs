@@ -15,7 +15,12 @@ namespace ModifiedValues
 	/// </summary>
 	public class ModifierGroup : IEnumerable
 	{
-		protected HashSet<Modifier> _modifiers = new HashSet<Modifier>();
+		/// <summary>
+		/// Contained Modifiers in the order they were added. Attach() attaches them in this order,
+		/// which decides the application order of Modifiers with equal Layer, Priority and Order.
+		/// </summary>
+		protected List<Modifier> _modifiers = new List<Modifier>();
+		private readonly HashSet<Modifier> _modifierSet = new HashSet<Modifier>();
 		public IReadOnlyList<Modifier> Modifiers => _modifiers.ToList().AsReadOnly();
 		public IReadOnlyList<Modifier> ActiveModifiers => _modifiers.Where(m => m.Active).ToList().AsReadOnly();
 		public IReadOnlyList<Modifier> InactiveModifiers => _modifiers.Where(m => !m.Active).ToList().AsReadOnly();
@@ -23,7 +28,7 @@ namespace ModifiedValues
 
 		public void Add(Modifier mod)
 		{
-			if (!_modifiers.Contains(mod))
+			if (_modifierSet.Add(mod))
 			{
 				//Duplicates not allowed
 				_modifiers.Add(mod);
@@ -39,7 +44,7 @@ namespace ModifiedValues
 		public static ModifierGroup operator -(ModifierGroup group, Modifier mod)
 		{
 			//If modifier is not in group, will do nothing
-			group._modifiers.Remove(mod);
+			if (group._modifierSet.Remove(mod)) group._modifiers.Remove(mod);
 			return group;
 		}
 
@@ -132,6 +137,7 @@ namespace ModifiedValues
 		public void Clear()
 		{
 			_modifiers.Clear();
+			_modifierSet.Clear();
 		}
 
 		/// <summary>
@@ -153,13 +159,13 @@ namespace ModifiedValues
 		/// </summary>
 		public void RemoveAndDetachWhere(Func<Modifier, bool> condition)
 		{
-			//Reverse() copies _modifiers into a buffer first, so removing from
-			//_modifiers while iterating is safe. (The reverse order itself doesn't matter.)
-			foreach (var mod in _modifiers.Reverse())
+			//Iterating a copy, so removing from _modifiers while iterating is safe.
+			foreach (var mod in _modifiers.ToArray())
 			{
 				if (condition(mod))
 				{
 					mod.DetachFromAll();
+					_modifierSet.Remove(mod);
 					_modifiers.Remove(mod);
 				}
 			}
@@ -171,9 +177,8 @@ namespace ModifiedValues
 		/// </summary>
 		public void DetachWhere(Func<Modifier, bool> condition)
 		{
-			//Iterating a copy (Reverse() buffers), in case a BecameDirty handler
-			//triggered by detaching changes this group.
-			foreach (var mod in _modifiers.Reverse())
+			//Iterating a copy, in case a BecameDirty handler triggered by detaching changes this group.
+			foreach (var mod in _modifiers.ToArray())
 			{
 				if (condition(mod))
 				{

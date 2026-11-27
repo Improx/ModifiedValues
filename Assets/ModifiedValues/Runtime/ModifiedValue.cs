@@ -22,11 +22,80 @@ namespace ModifiedValues
 		[HideInInspector] public bool UpdateEveryTime = false;
 		public bool IsDirty { get; protected set; } = true;
 		public event EventHandler<EventArgs> BecameDirty;
-		protected HashSet<Modifier> _modifiers = new();
-		public IReadOnlyList<Modifier> Modifiers => _modifiers.ToList().AsReadOnly();
+		/// <summary>
+		/// Attached Modifiers, each with its attach sequence number. Modifiers whose
+		/// Layer, Priority and Order are all equal are applied in attach order
+		/// (lower sequence number first). Re-attaching gives a new, higher number.
+		/// </summary>
+		protected Dictionary<Modifier, long> _modifiers = new();
+		private long _nextAttachSequence = 0;
 
-		public IReadOnlyList<Modifier> ActiveModifiers => _modifiers.Where(m => m.Active).ToList().AsReadOnly();
-		public IReadOnlyList<Modifier> InactiveModifiers => _modifiers.Where(m => !m.Active).ToList().AsReadOnly();
+		/// <summary>
+		/// Active Modifiers sorted in application order: Layer ascending, Priority descending,
+		/// Order ascending, attach sequence ascending. Null when it needs rebuilding.
+		/// A new array is built on every rebuild (never mutated), so a calculation that is
+		/// iterating an old one is not affected by modifiers changing mid-calculation.
+		/// </summary>
+		private Modifier[] _sortedActiveModifiers = null;
+
+		/// <summary>
+		/// All attached Modifiers, in attach order.
+		/// </summary>
+		public IReadOnlyList<Modifier> Modifiers => _modifiers.OrderBy(kv => kv.Value).Select(kv => kv.Key).ToList().AsReadOnly();
+
+		public IReadOnlyList<Modifier> ActiveModifiers => Modifiers.Where(m => m.Active).ToList().AsReadOnly();
+		public IReadOnlyList<Modifier> InactiveModifiers => Modifiers.Where(m => !m.Active).ToList().AsReadOnly();
+
+		/// <summary>
+		/// Active attached Modifiers sorted in the order they are applied in.
+		/// Cached; rebuilt only after attach/detach or a Modifier change.
+		/// </summary>
+		protected Modifier[] SortedActiveModifiers
+		{
+			get
+			{
+				if (_sortedActiveModifiers == null)
+				{
+					var list = new List<Modifier>(_modifiers.Count);
+					foreach (Modifier mod in _modifiers.Keys)
+					{
+						if (mod.Active) list.Add(mod);
+					}
+					Modifier[] sorted = list.ToArray();
+					Array.Sort(sorted, CompareAttached);
+					_sortedActiveModifiers = sorted;
+				}
+				return _sortedActiveModifiers;
+			}
+		}
+
+		private int CompareAttached(Modifier a, Modifier b)
+		{
+			int c = CompareIgnoringSequence(a, b);
+			return c != 0 ? c : _modifiers[a].CompareTo(_modifiers[b]);
+		}
+
+		/// <summary>
+		/// Application order without the attach-sequence tie-break.
+		/// </summary>
+		protected static int CompareIgnoringSequence(Modifier a, Modifier b)
+		{
+			int c = a.Layer.CompareTo(b.Layer);
+			if (c != 0) return c;
+			c = b.Priority.CompareTo(a.Priority); //Higher priority first
+			if (c != 0) return c;
+			return a.Order.CompareTo(b.Order);
+		}
+
+		/// <summary>
+		/// The attach sequence number of an attached Modifier, or -1 if not attached.
+		/// </summary>
+		protected long GetAttachSequence(Modifier mod) => _modifiers.TryGetValue(mod, out long seq) ? seq : -1;
+
+		/// <summary>
+		/// The sequence number the next attached Modifier would get.
+		/// </summary>
+		protected long NextAttachSequence => _nextAttachSequence;
 		/// <summary>
 		/// Reference count per dependency: one for a manual AddDependency, plus one per
 		/// attached Modifier that declares it. Subscribed to BecameDirty while count > 0.
@@ -156,7 +225,7 @@ namespace ModifiedValues
 			_dependencyRefCounts[dependency] = count + 1;
 			if (count == 0)
 			{
-				dependency.BecameDirty += ModifierChangedEventHandler;
+				dependency.BecameDirty += DependencyBecameDirtyEventHandler;
 			}
 		}
 
@@ -166,7 +235,7 @@ namespace ModifiedValues
 			if (count <= 1)
 			{
 				_dependencyRefCounts.Remove(dependency);
-				dependency.BecameDirty -= ModifierChangedEventHandler;
+				dependency.BecameDirty -= DependencyBecameDirtyEventHandler;
 			}
 			else
 			{
@@ -174,8 +243,15 @@ namespace ModifiedValues
 			}
 		}
 
+		private void DependencyBecameDirtyEventHandler(object sender, EventArgs e)
+		{
+			SetDirty();
+		}
+
 		private void ModifierChangedEventHandler(object sender, EventArgs e)
 		{
+			//Active, Layer, Priority or Order may have changed, so the sorted order may too.
+			_sortedActiveModifiers = null;
 			SetDirty();
 		}
 
@@ -217,12 +293,13 @@ namespace ModifiedValues
 		public bool Attach(Modifier mod)
 		{
 			ThrowIfCannotAttach(mod);
-			if (_modifiers.Contains(mod))
+			if (_modifiers.ContainsKey(mod))
 			{
 				return false;
 			}
 			ThrowIfModifierCreatesCycle(mod);
-			_modifiers.Add(mod);
+			_modifiers.Add(mod, _nextAttachSequence++);
+			_sortedActiveModifiers = null;
 			mod.Changed += ModifierChangedEventHandler;
 			mod.DetachingFromAll += DetachingModifierEventHandler;
 			mod.ProbingAttachedModValues += ProbingAttachedModValuesEventHandler;
@@ -241,9 +318,10 @@ namespace ModifiedValues
 		/// <returns></returns>
 		public bool Detach(Modifier mod)
 		{
-			bool detached = _modifiers.Remove(mod);
+			bool detached = mod != null && _modifiers.Remove(mod);
 			if (detached)
 			{
+				_sortedActiveModifiers = null;
 				mod.Changed -= ModifierChangedEventHandler;
 				mod.DetachingFromAll -= DetachingModifierEventHandler;
 				mod.ProbingAttachedModValues -= ProbingAttachedModValuesEventHandler;
@@ -273,11 +351,9 @@ namespace ModifiedValues
 		public bool DetachWhere(Func<Modifier, bool> condition)
 		{
 			bool detachedAtLeastOne = false;
-			foreach (Modifier mod in _modifiers.Reverse())
+			//Modifiers is a copy, so Detach can remove from _modifiers while we iterate it.
+			foreach (Modifier mod in Modifiers)
 			{
-				//Reverse() copies _modifiers into a buffer before yielding anything,
-				//so Detach can remove from _modifiers while we iterate the copy.
-				//(The reverse order itself doesn't matter.)
 				if (condition(mod))
 				{
 					if (Detach(mod))
@@ -366,7 +442,7 @@ namespace ModifiedValues
 					}
 					if (IsDirty || UpdateEveryTime)
 					{
-						UpdateValue();
+						UpdateValue(baseValue);
 					}
 					return _value;
 				}
@@ -465,34 +541,42 @@ namespace ModifiedValues
 		}
 
 		/// <summary>
-		/// Value up to and including <see cref="upToLayer">
+		/// Value up to and including <see cref="upToLayer">.
+		/// <paramref name="sortedActiveModifiers"/> must be active Modifiers sorted in
+		/// application order (see SortedActiveModifiers). The base value is read once by the
+		/// caller and passed in, so every Modifier sees the same base value.
 		/// </summary>
-		/// <param name="activeModifiers"></param>
+		/// <param name="sortedActiveModifiers"></param>
+		/// <param name="baseValue"></param>
 		/// <param name="upToLayer"></param>
 		/// <returns></returns>
-		private T CalculateValue(IReadOnlyList<Modifier> activeModifiers, int upToLayer = int.MaxValue)
+		private static T CalculateValue(Modifier[] sortedActiveModifiers, T baseValue, int upToLayer = int.MaxValue)
 		{
-			T currentValue = BaseValue;
-			var layers = activeModifiers.Select(m => m.Layer).Distinct().Where(layer => layer <= upToLayer).OrderBy(layer => layer);
-			foreach (int layer in layers)
+			T currentValue = baseValue;
+			int i = 0;
+			int count = sortedActiveModifiers.Length;
+			while (i < count)
 			{
-				var modsInLayer = activeModifiers.Where(m => m.Layer == layer);
-				int highestPrio = modsInLayer.Max(m => m.Priority);
-				//Keep only Modifiers with highest prio and arrange them in Order:
-				modsInLayer = modsInLayer.Where(m => m.Priority == highestPrio).OrderBy(m => m.Order);
+				//First Modifier of a layer has the layer's highest priority (sorted descending).
+				Modifier first = sortedActiveModifiers[i];
+				int layer = first.Layer;
+				if (layer > upToLayer) break;
+				int highestPrio = first.Priority;
 				T layerStartValue = currentValue;
-				foreach (var mod in modsInLayer)
+				for (; i < count && sortedActiveModifiers[i].Layer == layer; i++)
 				{
-					Modifier<T> typedMod = (Modifier<T>)mod;
-					currentValue = typedMod.Operation(BaseValue, layerStartValue, currentValue);
+					Modifier mod = sortedActiveModifiers[i];
+					//Only Modifiers with the layer's highest priority have effect.
+					if (mod.Priority != highestPrio) continue;
+					currentValue = ((Modifier<T>)mod).Operation(baseValue, layerStartValue, currentValue);
 				}
 			}
 			return currentValue;
 		}
 
-		private void UpdateValue()
+		private void UpdateValue(T baseValue)
 		{
-			_value = CalculateValue(ActiveModifiers);
+			_value = CalculateValue(SortedActiveModifiers, baseValue);
 			IsDirty = false;
 		}
 
@@ -503,7 +587,7 @@ namespace ModifiedValues
 		/// <returns></returns>
 		public T ValueUpToLayer(int upToLayer)
 		{
-			return CalculateValue(ActiveModifiers, upToLayer);
+			return CalculateValue(SortedActiveModifiers, BaseValue, upToLayer);
 		}
 
 		#region Preview methods
@@ -523,7 +607,27 @@ namespace ModifiedValues
 			{
 				ThrowIfCannotAttach(mod);
 			}
-			return CalculateValue(ActiveModifiers.Union(attachModifiers.Where(m => m.Active)).Except(detachModifiers).ToList());
+			var detach = new HashSet<Modifier>(detachModifiers);
+			//Sequence numbers: attached Modifiers keep theirs, previewed ones get the numbers
+			//they would get if attached now, in the given order.
+			var sequences = new Dictionary<Modifier, long>();
+			foreach (Modifier mod in SortedActiveModifiers)
+			{
+				if (!detach.Contains(mod)) sequences[mod] = GetAttachSequence(mod);
+			}
+			long nextSequence = NextAttachSequence;
+			foreach (Modifier mod in attachModifiers)
+			{
+				if (!mod.Active || detach.Contains(mod) || GetAttachSequence(mod) >= 0 || sequences.ContainsKey(mod)) continue;
+				sequences[mod] = nextSequence++;
+			}
+			Modifier[] sorted = sequences.Keys.ToArray();
+			Array.Sort(sorted, (a, b) =>
+			{
+				int c = CompareIgnoringSequence(a, b);
+				return c != 0 ? c : sequences[a].CompareTo(sequences[b]);
+			});
+			return CalculateValue(sorted, BaseValue);
 		}
 
 		/// <summary>
