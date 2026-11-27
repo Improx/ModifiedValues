@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ModifiedValues is a C# library for Unity (buff/stat/modifier system), distributed as a UPM package `com.improxgames.modifiedvalues`. The Unity project (editor 2021.3.22f1; package minimum Unity 2021.2 for C# 9 / netstandard2.1) exists only to develop and test the package.
 
 - The package is everything under `Assets/ModifiedValues/` (users install via git URL `?path=/Assets/ModifiedValues`).
-- **Bump the patch version (the last number, e.g. 1.3.0 → 1.3.1) in `Assets/ModifiedValues/package.json` with every change to the package**, even for new API or behavior changes. Never bump minor or major yourself; the user does that. Bump once per task, not once per edit: if the version was already bumped since the user's last commit, don't bump again.
+- **Bump the patch version (the last number, e.g. 1.3.0 → 1.3.1) in `Assets/ModifiedValues/package.json` with every change to the package**, even for new API or behavior changes. Never bump minor or major yourself; the user does that. Bump once per task (each fix/feature the user asks for), not once per edit. Always bump for a new task, even if the version was already bumped since the last commit you know of: the user commits in between tasks.
 - `README.md` is the user documentation and is extensive; update it when public API or behavior changes.
 - `Images/` holds README screenshots only.
 - Root `.csproj`/`.sln` files are Unity-generated; don't edit them.

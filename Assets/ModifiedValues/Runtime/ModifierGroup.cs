@@ -21,7 +21,13 @@ namespace ModifiedValues
 		/// </summary>
 		protected List<Modifier> _modifiers = new List<Modifier>();
 		private readonly HashSet<Modifier> _modifierSet = new HashSet<Modifier>();
-		public IReadOnlyList<Modifier> Modifiers => _modifiers.ToList().AsReadOnly();
+		private IReadOnlyList<Modifier> _modifiersSnapshot = null;
+		/// <summary>
+		/// Contained Modifiers in the order they were added. A cached read-only snapshot: it doesn't
+		/// change later, and the same object is returned until the group changes.
+		/// </summary>
+		public IReadOnlyList<Modifier> Modifiers => _modifiersSnapshot ??= Array.AsReadOnly(_modifiers.ToArray());
+		//A group doesn't listen to its Modifiers' changes, so these are built on every access.
 		public IReadOnlyList<Modifier> ActiveModifiers => _modifiers.Where(m => m.Active).ToList().AsReadOnly();
 		public IReadOnlyList<Modifier> InactiveModifiers => _modifiers.Where(m => !m.Active).ToList().AsReadOnly();
 		public bool IsEmpty => _modifiers.Count == 0;
@@ -32,6 +38,7 @@ namespace ModifiedValues
 			{
 				//Duplicates not allowed
 				_modifiers.Add(mod);
+				_modifiersSnapshot = null;
 			}
 		}
 
@@ -44,7 +51,11 @@ namespace ModifiedValues
 		public static ModifierGroup operator -(ModifierGroup group, Modifier mod)
 		{
 			//If modifier is not in group, will do nothing
-			if (group._modifierSet.Remove(mod)) group._modifiers.Remove(mod);
+			if (group._modifierSet.Remove(mod))
+			{
+				group._modifiers.Remove(mod);
+				group._modifiersSnapshot = null;
+			}
 			return group;
 		}
 
@@ -54,7 +65,7 @@ namespace ModifiedValues
 		/// <param name="action"></param>
 		public void ForEach(Action<Modifier> action)
 		{
-			_modifiers.ToList().ForEach(action);
+			foreach (Modifier mod in Modifiers) action(mod);
 		}
 
 		/// <summary>
@@ -138,6 +149,7 @@ namespace ModifiedValues
 		{
 			_modifiers.Clear();
 			_modifierSet.Clear();
+			_modifiersSnapshot = null;
 		}
 
 		/// <summary>
@@ -167,6 +179,7 @@ namespace ModifiedValues
 					mod.DetachFromAll();
 					_modifierSet.Remove(mod);
 					_modifiers.Remove(mod);
+					_modifiersSnapshot = null;
 				}
 			}
 		}

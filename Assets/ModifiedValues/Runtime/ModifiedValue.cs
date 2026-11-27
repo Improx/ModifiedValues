@@ -44,13 +44,38 @@ namespace ModifiedValues
 		/// </summary>
 		private Modifier[] _sortedActiveModifiers = null;
 
+		//Cached read-only snapshots, null when they need rebuilding. A rebuild always creates
+		//new ones (never mutates), so a list you got earlier stays unchanged: it's safe to keep
+		//iterating it while attaching or detaching.
+		private IReadOnlyList<Modifier> _modifiersSnapshot = null;
+		private IReadOnlyList<Modifier> _activeModifiersSnapshot = null;
+		private IReadOnlyList<Modifier> _inactiveModifiersSnapshot = null;
+		private IReadOnlyList<ModifiedValue> _dependenciesSnapshot = null;
+
 		/// <summary>
 		/// All attached Modifiers, in attach order.
+		/// A read-only snapshot: it doesn't change when modifiers are attached or detached later.
+		/// The same object is returned until something changes, so reading this doesn't allocate.
 		/// </summary>
-		public IReadOnlyList<Modifier> Modifiers => _modifiers.OrderBy(kv => kv.Value).Select(kv => kv.Key).ToList().AsReadOnly();
+		public IReadOnlyList<Modifier> Modifiers => _modifiersSnapshot ??= Array.AsReadOnly(_modifiers.OrderBy(kv => kv.Value).Select(kv => kv.Key).ToArray());
 
-		public IReadOnlyList<Modifier> ActiveModifiers => Modifiers.Where(m => m.Active).ToList().AsReadOnly();
-		public IReadOnlyList<Modifier> InactiveModifiers => Modifiers.Where(m => !m.Active).ToList().AsReadOnly();
+		/// <summary>
+		/// Attached Modifiers that are Active, in attach order. A cached read-only snapshot like <see cref="Modifiers"/>.
+		/// </summary>
+		public IReadOnlyList<Modifier> ActiveModifiers => _activeModifiersSnapshot ??= Array.AsReadOnly(Modifiers.Where(m => m.Active).ToArray());
+
+		/// <summary>
+		/// Attached Modifiers that are not Active, in attach order. A cached read-only snapshot like <see cref="Modifiers"/>.
+		/// </summary>
+		public IReadOnlyList<Modifier> InactiveModifiers => _inactiveModifiersSnapshot ??= Array.AsReadOnly(Modifiers.Where(m => !m.Active).ToArray());
+
+		private void InvalidateModifierCaches(bool modifierSetChanged)
+		{
+			_sortedActiveModifiers = null;
+			_activeModifiersSnapshot = null;
+			_inactiveModifiersSnapshot = null;
+			if (modifierSetChanged) _modifiersSnapshot = null;
+		}
 
 		/// <summary>
 		/// Active attached Modifiers sorted in the order they are applied in.
@@ -112,8 +137,9 @@ namespace ModifiedValues
 		/// <summary>
 		/// All current dependencies: the ones added with AddDependency and the ones
 		/// declared by attached Modifiers (e.g. *Dynamic modifiers).
+		/// A cached read-only snapshot like <see cref="Modifiers"/>.
 		/// </summary>
-		public IReadOnlyList<ModifiedValue> Dependencies => _dependencyRefCounts.Keys.ToList().AsReadOnly();
+		public IReadOnlyList<ModifiedValue> Dependencies => _dependenciesSnapshot ??= Array.AsReadOnly(_dependencyRefCounts.Keys.ToArray());
 
 		/// <summary>
 		/// Incremented by every change that can affect Value. A calculation compares it
@@ -263,6 +289,7 @@ namespace ModifiedValues
 			_dependencyRefCounts[dependency] = count + 1;
 			if (count == 0)
 			{
+				_dependenciesSnapshot = null;
 				dependency.BecameDirty += DependencyBecameDirtyEventHandler;
 			}
 		}
@@ -273,6 +300,7 @@ namespace ModifiedValues
 			if (count <= 1)
 			{
 				_dependencyRefCounts.Remove(dependency);
+				_dependenciesSnapshot = null;
 				dependency.BecameDirty -= DependencyBecameDirtyEventHandler;
 			}
 			else
@@ -294,8 +322,9 @@ namespace ModifiedValues
 
 		private void ModifierChangedEventHandler(object sender, EventArgs e)
 		{
-			//Active, Layer, Priority or Order may have changed, so the sorted order may too.
-			_sortedActiveModifiers = null;
+			//Active, Layer, Priority or Order may have changed, so the sorted order and
+			//the active/inactive lists may too.
+			InvalidateModifierCaches(false);
 			SetDirty();
 		}
 
@@ -343,7 +372,7 @@ namespace ModifiedValues
 			}
 			ThrowIfModifierCreatesCycle(mod);
 			_modifiers.Add(mod, _nextAttachSequence++);
-			_sortedActiveModifiers = null;
+			InvalidateModifierCaches(true);
 			mod.Changed += ModifierChangedEventHandler;
 			mod.DetachingFromAll += DetachingModifierEventHandler;
 			mod.ProbingAttachedModValues += ProbingAttachedModValuesEventHandler;
@@ -365,7 +394,7 @@ namespace ModifiedValues
 			bool detached = mod != null && _modifiers.Remove(mod);
 			if (detached)
 			{
-				_sortedActiveModifiers = null;
+				InvalidateModifierCaches(true);
 				mod.Changed -= ModifierChangedEventHandler;
 				mod.DetachingFromAll -= DetachingModifierEventHandler;
 				mod.ProbingAttachedModValues -= ProbingAttachedModValuesEventHandler;

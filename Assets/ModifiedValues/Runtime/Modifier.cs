@@ -59,8 +59,11 @@ namespace ModifiedValues
 		/// <summary>
 		/// ModifiedValues that this Modifier's operation reads from (e.g. the amount of a *Dynamic modifier).
 		/// Every ModifiedValue this Modifier is attached to depends on these for as long as it stays attached.
+		/// A cached read-only snapshot: it doesn't change later, and the same object is returned
+		/// until a dependency is added or removed.
 		/// </summary>
-		public IReadOnlyList<ModifiedValue> Dependencies => _dependencies.ToList().AsReadOnly();
+		public IReadOnlyList<ModifiedValue> Dependencies => _dependenciesSnapshot ??= Array.AsReadOnly(_dependencies.ToArray());
+		private IReadOnlyList<ModifiedValue> _dependenciesSnapshot = null;
 
 		protected Modifier(int priority = 0, int layer = 0, int order = 0)
 		{
@@ -88,6 +91,7 @@ namespace ModifiedValues
 				modValue.ThrowIfCreatesCycle(dependency);
 			}
 			_dependencies.Add(dependency);
+			_dependenciesSnapshot = null;
 			foreach (ModifiedValue modValue in attachedModValues)
 			{
 				modValue.AcquireDependency(dependency);
@@ -103,6 +107,7 @@ namespace ModifiedValues
 		public bool RemoveDependency(ModifiedValue dependency)
 		{
 			if (!_dependencies.Remove(dependency)) return false;
+			_dependenciesSnapshot = null;
 			foreach (ModifiedValue modValue in GetAttachedModValues())
 			{
 				modValue.ReleaseDependency(dependency);

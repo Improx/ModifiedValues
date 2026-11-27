@@ -924,6 +924,89 @@ static class Tests
 			mul.Active = true; T.Eq(f.Value, 25f, "active again");
 		});
 
+		Run("modifier lists are cached snapshots, rebuilt only on change", () =>
+		{
+			var f = new ModifiedFloat(10);
+			var a = f.Add(1); var b = f.Mul(2);
+			var all = f.Modifiers; var act = f.ActiveModifiers; var inact = f.InactiveModifiers;
+			T.True(ReferenceEquals(all, f.Modifiers) && ReferenceEquals(act, f.ActiveModifiers) && ReferenceEquals(inact, f.InactiveModifiers), "same objects while unchanged");
+			_ = f.Value; f.SetDirty(); a.Order = 5;
+			T.True(ReferenceEquals(all, f.Modifiers), "Order change keeps Modifiers");
+
+			b.Active = false;
+			T.True(ReferenceEquals(all, f.Modifiers), "Active change keeps Modifiers");
+			T.True(!ReferenceEquals(act, f.ActiveModifiers), "Active change rebuilds ActiveModifiers");
+			T.Eq(act.Count, 2, "old snapshot unchanged");
+			T.Eq(f.ActiveModifiers.Count, 1, "new active"); T.Eq(f.InactiveModifiers.Count, 1, "new inactive");
+
+			var c = f.Add(3);
+			T.Eq(all.Count, 2, "old Modifiers snapshot unchanged after attach");
+			T.Eq(f.Modifiers.Count, 3, "new snapshot");
+			T.True(f.Modifiers[2] == c, "attach order");
+			f.Detach(a);
+			T.Eq(f.Modifiers.Count, 2, "after detach");
+
+			T.Throws<NotSupportedException>(() => ((IList<Modifier>)f.Modifiers).Add(a), "read-only");
+			T.True(!(f.Modifiers is Modifier[]), "not castable to the cached array");
+
+			//Iterating a snapshot while detaching is safe
+			foreach (var m in f.Modifiers) f.Detach(m);
+			T.Eq(f.Modifiers.Count, 0, "all detached while iterating");
+		});
+
+		Run("dependency lists are cached snapshots, rebuilt only on change", () =>
+		{
+			var x = new ModifiedFloat(1); var y = new ModifiedFloat(2);
+			var f = new ModifiedFloat(0);
+			f.AddDependency(x);
+			var deps = f.Dependencies;
+			T.True(ReferenceEquals(deps, f.Dependencies), "same object");
+			var m = f.AddDynamic(y);
+			T.Eq(deps.Count, 1, "old snapshot unchanged"); T.Eq(f.Dependencies.Count, 2, "modifier dep added");
+			var md = m.Dependencies;
+			T.True(ReferenceEquals(md, m.Dependencies), "modifier deps same object");
+			m.AddDependency(x);
+			T.Eq(md.Count, 1, "old modifier snapshot"); T.Eq(m.Dependencies.Count, 2, "new modifier snapshot");
+			T.Eq(f.Dependencies.Count, 2, "x refcounted, not duplicated");
+			f.Detach(m); T.Eq(f.Dependencies.Count, 1, "y released, x kept (manual)");
+			f.RemoveDependency(x); T.Eq(f.Dependencies.Count, 0, "none");
+			m.RemoveDependency(y); T.Eq(m.Dependencies.Count, 1, "modifier remove");
+		});
+
+		Run("ModifierGroup.Modifiers is a cached snapshot", () =>
+		{
+			var a = ModifiedFloat.TemplateAdd(1); var b = ModifiedFloat.TemplateAdd(2);
+			var g = new ModifierGroup { a, b };
+			var s = g.Modifiers;
+			T.True(ReferenceEquals(s, g.Modifiers), "same object");
+			g -= a; T.Eq(s.Count, 2, "old unchanged"); T.Eq(g.Modifiers.Count, 1, "removed");
+			g += a; T.True(g.Modifiers.Last() == a, "re-added at end");
+			int n = 0; g.ForEach(m => { n++; g -= m; }); T.Eq(n, 2, "ForEach iterates a snapshot");
+			g += a; g.Clear(); T.Eq(g.Modifiers.Count, 0, "clear");
+			g += b; g.RemoveAndDetachWhere(m => true); T.Eq(g.Modifiers.Count, 0, "remove where");
+		});
+
+		Run("reading lists and recalculating doesn't allocate once caches are built", () =>
+		{
+			var dep = new ModifiedFloat(2);
+			var f = new ModifiedFloat(10);
+			f.Add(1); f.Mul(2, layer: 1); f.AddDynamic(dep, priority: 1); f.MaxCap(1000);
+			_ = f.Value; _ = f.Modifiers; _ = f.ActiveModifiers; _ = f.InactiveModifiers; _ = f.Dependencies;
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			float sum = 0;
+			for (int i = 0; i < 1000; i++)
+			{
+				sum += f.Value;
+				sum += f.Modifiers.Count + f.ActiveModifiers.Count + f.InactiveModifiers.Count + f.Dependencies.Count;
+				f.SetDirty();
+				sum += f.Value; //full recalculation
+				dep.SetDirty(); //propagates through the dependency
+				sum += f.Value;
+			}
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+			T.Eq(allocated, 0L, $"bytes allocated (sum {sum})");
+		});
+
 		Run("Dispose detaches all modifiers and removes all dependencies", () =>
 		{
 			var dep = new ModifiedFloat(1);

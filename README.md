@@ -451,6 +451,8 @@ Modifier<float> mod2 = Modifier<float>.NewFromLatest((v) => v + 5, order : Defau
 
 Each Modifier also has an `Active` bool, which is true by default. If you set it to false, then it will no longer have an effect on attached ModifiedValues, while still remaining attached to them. This is just a handy way of turning modifiers off and on, instead of constantly needing to attach & detach modifiers.
 
+You can list a ModifiedValue's modifiers with `Modifiers`, `ActiveModifiers` and `InactiveModifiers` (in attach order), and its dependencies with `Dependencies`. These are read-only snapshots: a list you got earlier doesn't change when you attach or detach modifiers afterwards, so you can safely detach modifiers while iterating one (`foreach (var mod in Speed.Modifiers) if (...) Speed.Detach(mod);`). The lists are cached, so reading them again doesn't allocate memory until something changes. The same goes for `modifier.Dependencies` and `modGroup.Modifiers`.
+
 If you're making a buff system, it is a common use case that a single buff would affect multiple different stats. As an example, equipping a sword item increases a Character's Damage (ModifiedFloat), JumpCount (ModifiedInt), and Speed (ModifiedFloat). Whenever you equip & unequip the sword, all of these modifiers need to be attached & detached simultaneously. Instead of keeping all Modifieirs in separate member variables or a regular collection, this library provides a handy `ModifierGroup` collection class:
 
 ```C#
