@@ -324,7 +324,7 @@ Now a UI element can subscribe to `AttackSpeed.BecameDirty` to be able to react 
 
 Unlike the manual `BecameDirty` subscription, a dependency added with `AddDependency` can be undone with `RemoveDependency(Speed)` or `RemoveAllDependencies()`. You only need `AddDependency` for base value getters: modifiers that read another ModifiedValue manage their own dependencies (see the Dynamic Modifiers section below).
 
-You'll need to be careful to not set up circular dependencies.
+Circular dependencies are not allowed. If adding a dependency (with `AddDependency`, or by attaching a modifier that has dependencies, such as a Dynamic modifier) would make a ModifiedValue depend on itself, directly or through other ModifiedValues, a `CircularDependencyException` is thrown and nothing is changed. You can check beforehand with `Speed.DependsOn(otherValue)`. Cycles that aren't declared as dependencies, e.g. a `BaseValueGetter` or a custom modifier operation that reads the very value it belongs to, can't be detected in advance; instead, reading `Value` throws a `CircularDependencyException` rather than recursing forever.
 
 ## ![][HeaderDecorator] Dynamic Modifiers ![][HeaderDecorator]
 

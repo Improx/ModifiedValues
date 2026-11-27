@@ -616,6 +616,114 @@ static class Tests
 			src.BaseValue = "Y"; T.Eq(s.Value, "Ycb", "updated");
 		});
 
+		Console.WriteLine("== Circular dependencies ==");
+		Run("self dependency rejected", () =>
+		{
+			var f = new ModifiedFloat(1);
+			T.Throws<CircularDependencyException>(() => f.AddDependency(f), "AddDependency(self)");
+			T.Throws<CircularDependencyException>(() => f.AddDynamic(f), "AddDynamic(self)");
+			T.Eq(f.Modifiers.Count, 0, "nothing attached");
+			T.Eq(f.Dependencies.Count, 0, "no deps");
+			T.Eq(f.Value, 1f, "value fine");
+			T.True(new CircularDependencyException("x") is InvalidOperationException, "is InvalidOperationException");
+		});
+
+		Run("direct and transitive manual cycles rejected, state unchanged", () =>
+		{
+			var a = new ModifiedFloat(1); var b = new ModifiedFloat(2); var c = new ModifiedFloat(3);
+			a.AddDependency(b);
+			T.Throws<CircularDependencyException>(() => b.AddDependency(a), "a<->b");
+			T.Eq(b.Dependencies.Count, 0, "b untouched");
+			b.AddDependency(c);
+			T.Throws<CircularDependencyException>(() => c.AddDependency(a), "a->b->c->a");
+			T.Eq(c.Dependencies.Count, 0, "c untouched");
+			T.True(a.DependsOn(c) && a.DependsOn(b) && !c.DependsOn(a) && !a.DependsOn(a) && !a.DependsOn(null), "DependsOn");
+			a.RemoveDependency(b);
+			c.AddDependency(a); // no longer a cycle
+			T.True(c.DependsOn(a), "allowed after removal");
+		});
+
+		Run("dynamic modifier cycles rejected", () =>
+		{
+			var a = new ModifiedFloat(1); var b = new ModifiedFloat(2);
+			b.AddDynamic(a);
+			T.Throws<CircularDependencyException>(() => a.AddDynamic(b), "a.AddDynamic(b)");
+			T.Eq(a.Modifiers.Count, 0, "not attached");
+			var m = ModifiedFloat.TemplateMulDynamic(b);
+			T.Throws<CircularDependencyException>(() => a.Attach(m), "Attach template");
+			T.Eq(m.GetAttachedModValues().Count, 0, "no subscriptions");
+			T.Throws<CircularDependencyException>(() => a.AddDependency(b), "manual dep");
+			T.Eq(a.Value + b.Value, 4f, "values fine");
+			// mixed: a depends on c via a modifier, c on b manually, b on a dynamically
+			var c = new ModifiedFloat(5);
+			a.AddDynamic(c);
+			T.Throws<CircularDependencyException>(() => c.AddDependency(b), "c->b->a->c");
+		});
+
+		Run("Modifier.AddDependency while attached: cycle rejected atomically", () =>
+		{
+			var a = new ModifiedFloat(1); var other = new ModifiedFloat(10); var b = new ModifiedFloat(2);
+			b.AddDependency(a);
+			var m = ModifiedFloat.TemplateAdd(1);
+			a.Attach(m); other.Attach(m);
+			T.Throws<CircularDependencyException>(() => m.AddDependency(b), "m on a depends on b which depends on a");
+			T.Eq(m.Dependencies.Count, 0, "modifier untouched");
+			T.Eq(other.Dependencies.Count, 0, "other value untouched");
+		});
+
+		Run("ModifierGroup.Attach with a cyclic modifier attaches nothing", () =>
+		{
+			var a = new ModifiedFloat(1); var b = new ModifiedFloat(2);
+			b.AddDependency(a);
+			var grp = new ModifierGroup { ModifiedFloat.TemplateAdd(1), ModifiedFloat.TemplateAddDynamic(b) };
+			T.Throws<CircularDependencyException>(() => grp.Attach(a), "group");
+			T.Eq(a.Modifiers.Count, 0, "atomic");
+		});
+
+		Run("diamond (shared dependency) is not a cycle", () =>
+		{
+			var a = new ModifiedFloat(1);
+			var b = new ModifiedFloat(0); b.AddDynamic(a);
+			var c = new ModifiedFloat(0); c.MulDynamic(a); c.BaseValue = 10;
+			var d = new ModifiedFloat(0); d.AddDynamic(b); d.AddDynamic(c);
+			T.Eq(d.Value, 11f, "1 + 10");
+			a.BaseValue = 2;
+			T.True(d.IsDirty, "dirty");
+			T.Eq(d.Value, 22f, "2 + 20");
+		});
+
+		Run("undeclared self-reads throw instead of stack overflow, value recovers", () =>
+		{
+			var f = new ModifiedFloat(0);
+			f.BaseValueGetter = () => f.Value + 1;
+			T.Throws<CircularDependencyException>(() => _ = f.Value, "getter reads own Value");
+			f.BaseValue = 5;
+			T.Eq(f.Value, 5f, "recovers");
+			var m = f.ModifyFromLatest(l => l + f.Value);
+			T.Throws<CircularDependencyException>(() => _ = f.Value, "op reads own Value");
+			f.Detach(m);
+			T.Eq(f.Value, 5f, "recovers after detach");
+			var x = new ModifiedFloat(0);
+			var y = new ModifiedFloat(() => x.Value);
+			x.BaseValueGetter = () => y.Value;
+			T.Throws<CircularDependencyException>(() => _ = x.Value, "x<->y getters");
+		});
+
+		Run("legit reentrancy: BecameDirty handler reads Value during calculation", () =>
+		{
+			float ext = 1;
+			var bonus = new ModifiedFloat(() => ext);
+			var f = new ModifiedFloat(10);
+			f.AddDynamic(bonus);
+			float seen = -1;
+			f.BecameDirty += (s, e) => seen = f.Value;
+			T.Eq(f.Value, 11f, "first");
+			ext = 5; // bonus detects the change only when read, from inside f's calculation
+			f.SetDirty();
+			T.Eq(f.Value, 15f, "value");
+			T.Eq(seen, 15f, "handler saw updated value");
+		});
+
 		Console.WriteLine("== Edge cases ==");
 		Run("UseSavedBaseValue restores saved value after a getter", () =>
 		{

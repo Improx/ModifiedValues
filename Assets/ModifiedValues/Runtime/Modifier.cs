@@ -77,8 +77,14 @@ namespace ModifiedValues
 		public bool AddDependency(ModifiedValue dependency)
 		{
 			if (dependency == null) throw new ArgumentNullException(nameof(dependency));
-			if (!_dependencies.Add(dependency)) return false;
-			foreach (ModifiedValue modValue in GetAttachedModValues())
+			if (_dependencies.Contains(dependency)) return false;
+			List<ModifiedValue> attachedModValues = GetAttachedModValues();
+			foreach (ModifiedValue modValue in attachedModValues)
+			{
+				modValue.ThrowIfCreatesCycle(dependency);
+			}
+			_dependencies.Add(dependency);
+			foreach (ModifiedValue modValue in attachedModValues)
 			{
 				modValue.AcquireDependency(dependency);
 			}

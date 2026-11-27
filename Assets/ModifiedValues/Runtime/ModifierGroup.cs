@@ -85,8 +85,9 @@ namespace ModifiedValues
 
 		/// <summary>
 		/// Attach each contained Modifier to <paramref name="modvalue"/>.
-		/// Throws ArgumentException (and attaches nothing) if any Modifier's
-		/// value type doesn't match <paramref name="modvalue"/>.
+		/// Throws (and attaches nothing) if any Modifier's value type doesn't match
+		/// <paramref name="modvalue"/> (ArgumentException) or its dependencies would
+		/// create a circular dependency (CircularDependencyException).
 		/// </summary>
 		/// <param name="modValue"></param>
 		public void Attach(ModifiedValue modValue)
@@ -94,6 +95,7 @@ namespace ModifiedValues
 			foreach (var mod in _modifiers)
 			{
 				modValue.ThrowIfCannotAttach(mod);
+				modValue.ThrowIfModifierCreatesCycle(mod);
 			}
 			foreach (var mod in _modifiers)
 			{

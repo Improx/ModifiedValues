@@ -63,9 +63,60 @@ namespace ModifiedValues
 		public bool AddDependency(ModifiedValue dependency)
 		{
 			if (dependency == null) throw new ArgumentNullException(nameof(dependency));
-			if (!_manualDependencies.Add(dependency)) return false;
+			if (_manualDependencies.Contains(dependency)) return false;
+			ThrowIfCreatesCycle(dependency);
+			_manualDependencies.Add(dependency);
 			AcquireDependency(dependency);
 			return true;
+		}
+
+		/// <summary>
+		/// True if this ModifiedValue depends on <paramref name="other"/>, directly or
+		/// through other ModifiedValues (via AddDependency or attached Modifiers' dependencies).
+		/// </summary>
+		/// <param name="other"></param>
+		/// <returns></returns>
+		public bool DependsOn(ModifiedValue other)
+		{
+			if (other == null) return false;
+			var visited = new HashSet<ModifiedValue>();
+			var stack = new Stack<ModifiedValue>();
+			stack.Push(this);
+			while (stack.Count > 0)
+			{
+				ModifiedValue current = stack.Pop();
+				foreach (ModifiedValue dependency in current._dependencyRefCounts.Keys)
+				{
+					if (dependency == other) return true;
+					if (visited.Add(dependency)) stack.Push(dependency);
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// Throws CircularDependencyException if making this depend on <paramref name="dependency"/>
+		/// would create a cycle.
+		/// </summary>
+		/// <param name="dependency"></param>
+		internal void ThrowIfModifierCreatesCycle(Modifier mod)
+		{
+			foreach (ModifiedValue dependency in mod.Dependencies)
+			{
+				ThrowIfCreatesCycle(dependency);
+			}
+		}
+
+		internal void ThrowIfCreatesCycle(ModifiedValue dependency)
+		{
+			if (dependency == this)
+			{
+				throw new CircularDependencyException($"A {GetType().Name} cannot depend on itself.");
+			}
+			if (dependency.DependsOn(this))
+			{
+				throw new CircularDependencyException($"Circular dependency: the {dependency.GetType().Name} being added as a dependency already depends on this {GetType().Name}.");
+			}
 		}
 
 		/// <summary>
@@ -170,6 +221,7 @@ namespace ModifiedValues
 			{
 				return false;
 			}
+			ThrowIfModifierCreatesCycle(mod);
 			_modifiers.Add(mod);
 			mod.Changed += ModifierChangedEventHandler;
 			mod.DetachingFromAll += DetachingModifierEventHandler;
@@ -280,23 +332,44 @@ namespace ModifiedValues
 
 		[SerializeField][HideInInspector] private T _prevBaseValue;
 		[SerializeField][HideInInspector] private T _value;
+		/// <summary>
+		/// How many times reading Value may nest inside itself (e.g. a BecameDirty handler
+		/// reading Value while Value is being calculated) before it is considered endless
+		/// recursion and a CircularDependencyException is thrown.
+		/// </summary>
+		private const int MaxValueReentrancy = 32;
+		private int _valueReentrancy = 0;
+
 		public T Value
 		{
 			get
 			{
-				if (!EqualityComparer<T>.Default.Equals(BaseValue, _prevBaseValue))
+				if (_valueReentrancy >= MaxValueReentrancy)
 				{
-					//Base value has changed since last time we checked for Value
-					//This is useful if using a BaseValueGetter function that
-					//has an external dependency.
-					_prevBaseValue = BaseValue;
-					SetDirty();
+					throw new CircularDependencyException($"Circular dependency: calculating the Value of this {GetType().Name} recursively reads its own Value (e.g. its BaseValueGetter or a Modifier operation reads it, directly or through other values).");
 				}
-				if (IsDirty || UpdateEveryTime)
+				_valueReentrancy++;
+				try
 				{
-					UpdateValue();
+					T baseValue = BaseValue;
+					if (!EqualityComparer<T>.Default.Equals(baseValue, _prevBaseValue))
+					{
+						//Base value has changed since last time we checked for Value
+						//This is useful if using a BaseValueGetter function that
+						//has an external dependency.
+						_prevBaseValue = baseValue;
+						SetDirty();
+					}
+					if (IsDirty || UpdateEveryTime)
+					{
+						UpdateValue();
+					}
+					return _value;
 				}
-				return _value;
+				finally
+				{
+					_valueReentrancy--;
+				}
 			}
 		}
 		public T DirtyValue => _value;
